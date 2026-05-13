@@ -1,0 +1,35 @@
+<div class="hoop-effects-subscribe">
+  <header class="rule-header">
+    <h3>{{ruleName}}</h3>
+    {{#if ruleDescription}}<p class="rule-description">{{ruleDescription}}</p>{{/if}}
+  </header>
+
+  {{#if hasParameters}}
+    <div class="parameters">
+      {{#each parameters}}
+        <div class="param-row">
+          <label>{{name}}{{#if required}} *{{/if}}</label>
+          {{#if isEnum}}
+            <select name="{{name}}" {{#if required}}required{{/if}}>
+              {{#each choices}}
+                <option value="{{this}}">{{this}}</option>
+              {{/each}}
+            </select>
+          {{else}}
+            {{#if isNumber}}
+              <input type="number" name="{{name}}" {{#if required}}required{{/if}} />
+            {{else}}
+              <input type="text" name="{{name}}" {{#if required}}required{{/if}} />
+            {{/if}}
+          {{/if}}
+        </div>
+      {{/each}}
+    </div>
+  {{/if}}
+
+  <footer class="actions">
+    <button type="submit" class="confirm-btn">
+      {{localize "HOOP_EFFECTS.Subscribe.Confirm"}}
+    </button>
+  </footer>
+</div>

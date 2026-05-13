@@ -1,0 +1,22 @@
+{
+  "id": "great-weapon-fighting",
+  "schemaVersion": 1,
+  "name": "Great Weapon Fighting",
+  "description": "When you deal damage with a weapon held in two hands, treat any 1 or 2 on a damage die as a 3. MVP gates on the two-handed (TWO) property; versatile-used-as-two-handed will be added later when activity context tracks the choice.",
+  "displayName": "Great Weapon Fighting",
+  "source": { "type": "fighting-style", "citation": "PHB 2024" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "mutex": [],
+  "parameters": [],
+  "on": { "hook": "dnd5e.rollDamage", "phase": "post" },
+  "match": [
+    { "type": "trigger", "kind": "attack-hit", "weaponOnly": true, "targetScope": "per-roll" },
+    { "type": "condition", "kind": "weapon-property", "property": "two" }
+  ],
+  "do": [
+    { "kind": "dice-floor", "min": 3 }
+  ]
+}

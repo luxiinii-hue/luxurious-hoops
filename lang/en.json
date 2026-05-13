@@ -1,0 +1,39 @@
+{
+  "HOOP_EFFECTS": {
+    "ModuleTitle": "Hoop Effects",
+    "Settings": {
+      "DebugLog": {
+        "Name": "Verbose debug logging",
+        "Hint": "Print hook-fire and rule-match traces to the browser console. Useful when something doesn't fire — paste the log trail to the GM/dev."
+      }
+    },
+    "SceneControl": {
+      "GroupTitle": "Hoop Effects",
+      "OpenOverview": "Hoop Effects — open overview"
+    },
+    "Overview": {
+      "Title": "Hoop Effects",
+      "SelectActor": "Actor",
+      "ActiveSubscriptions": "Assigned effects",
+      "NoSubscriptions": "No effects assigned yet.",
+      "Library": "Effect library",
+      "NoLibrary": "No assignable effects loaded.",
+      "NoActors": "No actors visible to you.",
+      "Subscribe": "Assign",
+      "Enable": "Enable effect",
+      "Disable": "Disable effect",
+      "Delete": "Remove effect",
+      "ResetCooldowns": "Reset cooldowns",
+      "ResetCooldownsHint": "Clear all once-per-turn / per-rest cooldowns for this actor. Useful for testing out of combat.",
+      "OnCooldown": "on cooldown"
+    },
+    "Subscribe": {
+      "Title": "Assign effect",
+      "Confirm": "Assign"
+    },
+    "Fired": {
+      "CardHeading": "Hoop Effects · {rule}",
+      "UnknownActor": "an actor"
+    }
+  }
+}

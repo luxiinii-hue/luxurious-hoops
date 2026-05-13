@@ -1,0 +1,21 @@
+{
+  "id": "improved-critical",
+  "schemaVersion": 1,
+  "name": "Improved Critical",
+  "description": "Your attacks with weapons score a critical hit on a roll of 19 or 20.",
+  "displayName": "Improved Critical",
+  "source": { "type": "subclass-feature", "citation": "PHB 2024 Fighter — Champion L3" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "mutex": [],
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "weapon-attack-roll" }
+  ],
+  "do": [
+    { "kind": "crit-threshold", "value": 19 }
+  ]
+}

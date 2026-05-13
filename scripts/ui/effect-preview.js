@@ -1,0 +1,96 @@
+// Pure: rule + actor + subscription parameters + cooldown state -> structured
+// preview for the OverviewApp subscription rows. The output shape:
+//
+//   {
+//     prefix: string,         // e.g. "Once/turn" — empty if rule has no cooldown gate
+//     items: [
+//       { text: string, active: boolean }
+//     ],
+//     isOnCooldown: boolean,  // current actor on cooldown for this subscription
+//   }
+//
+// `active: false` items are future-tier conditionals (class-level gates not yet
+// met) — the OverviewApp grays them out. Suppressed kinds (consume-cooldown)
+// don't appear in items.
+
+import { cooldownKeyToLabel } from "../storage/effect-labels.js";
+import { substituteAll } from "../engine/parameters.js";
+import { isAvailable } from "../engine/cooldowns.js";
+
+export function buildEffectPreview({ rule, actor, parameters, cooldownState, subscriptionId }) {
+  const cooldownKey = findCooldownKey(rule);
+  const prefix = cooldownKey ? cooldownKeyToLabel(cooldownKey) : "";
+  const isOnCooldown = cooldownKey
+    ? !isAvailable(cooldownState, subscriptionId, cooldownKey, null)
+    : false;
+
+  const items = [];
+  for (const step of rule.do ?? []) {
+    const item = renderStep(step, actor, parameters);
+    if (item) items.push(item);
+  }
+
+  return { prefix, items, isOnCooldown };
+}
+
+function findCooldownKey(rule) {
+  const gate = (rule.match ?? []).find(m =>
+    m?.type === "gate" && m?.kind === "cooldown-available"
+  );
+  return gate?.key ?? null;
+}
+
+function renderStep(step, actor, parameters) {
+  if (step.kind === "consume-cooldown") return null;  // bookkeeping, suppressed
+
+  const ifGate = step.if;
+  const active = ifGate ? evaluateGate(ifGate, actor) : true;
+  const text = renderStepText(step, actor, parameters);
+  if (!text) return null;
+
+  const decorated = active ? text : `${text} ${renderUnmetCondition(ifGate)}`;
+  return { text: decorated, active };
+}
+
+function renderStepText(step, actor, parameters) {
+  if (step.kind === "add-damage-part") {
+    const formula = substituteAll(step.formula, actor, parameters);
+    const type = substituteAll(step.type, actor, parameters);
+    return `+${formula} ${type} damage`;
+  }
+  if (step.kind === "crit-threshold") {
+    return `Crit on ${step.value}+`;
+  }
+  if (step.kind === "dice-floor") {
+    const base = `Min die value ${step.min}`;
+    return step.faces ? `${base} (on d${step.faces}s)` : base;
+  }
+  return null;
+}
+
+// Evaluate the small subset of match-entries usable as effect `if:` gates.
+// Today: condition:actor-has-class with class + level. Other shapes return
+// false (conservative) so we don't show "active" lines we can't verify.
+function evaluateGate(gate, actor) {
+  if (gate?.type === "condition" && gate?.kind === "actor-has-class") {
+    return actorHasClassAtLevel(actor, gate.class, gate.level);
+  }
+  return false;
+}
+
+function actorHasClassAtLevel(actor, className, minLevel) {
+  if (!actor || !className) return false;
+  const cls = actor.items?.find?.(i =>
+    i.type === "class" && i.name?.toLowerCase?.() === className.toLowerCase()
+  );
+  if (!cls) return false;
+  if (minLevel === undefined) return true;
+  return (cls.system?.levels ?? 0) >= minLevel;
+}
+
+function renderUnmetCondition(gate) {
+  if (gate?.type === "condition" && gate?.kind === "actor-has-class") {
+    return `(at ${gate.class} ${gate.level}+)`;
+  }
+  return "(conditional)";
+}

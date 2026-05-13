@@ -1,0 +1,42 @@
+{
+  "id": "genies-wrath",
+  "schemaVersion": 1,
+  "name": "Genie's Wrath",
+  "description": "Level 1 Genie Patron. Once per turn when you hit a creature with an attack roll, deal proficiency-bonus extra damage of your patron's element. (Table variant: bonus also gains your Constitution modifier at Warlock 6+, and your Charisma modifier at Warlock 14+. PHB stock is PB only.)",
+  "displayName": "Genie's Wrath ({element})",
+  "source": { "type": "class-feature", "citation": "PHB 2024 Warlock — The Genie L1 (table-variant scaling at WL6/WL14)" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "mutex": [],
+  "parameters": [
+    {
+      "name": "element",
+      "type": "enum",
+      "choices": ["bludgeoning", "thunder", "fire", "cold"],
+      "required": true
+    }
+  ],
+  "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "attack-hit", "targetScope": "per-roll" },
+    { "type": "gate", "kind": "cooldown-available", "key": "once-per-turn" }
+  ],
+  "do": [
+    { "kind": "consume-cooldown", "key": "once-per-turn" },
+    { "kind": "add-damage-part", "formula": "@attributes.prof", "type": "{element}" },
+    {
+      "kind": "add-damage-part",
+      "formula": "@abilities.con.mod",
+      "type": "{element}",
+      "if": { "type": "condition", "kind": "actor-has-class", "class": "warlock", "level": 6 }
+    },
+    {
+      "kind": "add-damage-part",
+      "formula": "@abilities.cha.mod",
+      "type": "{element}",
+      "if": { "type": "condition", "kind": "actor-has-class", "class": "warlock", "level": 14 }
+    }
+  ]
+}

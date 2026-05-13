@@ -1,0 +1,87 @@
+<div class="hoop-effects-overview">
+  {{#if hasActors}}
+    <div class="actor-picker">
+      <label for="hoop-actor-picker">{{localize "HOOP_EFFECTS.Overview.SelectActor"}}</label>
+      <select id="hoop-actor-picker" name="actor-picker">
+        {{#each actors}}
+          <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+        {{/each}}
+      </select>
+    </div>
+
+    <div class="overview-panes">
+      <section class="active-pane">
+        <header class="pane-header">
+          <h3>{{localize "HOOP_EFFECTS.Overview.ActiveSubscriptions"}}</h3>
+          {{#if selectedActor}}
+            <button type="button" class="reset-cooldowns-btn" data-action="clear-cooldowns" title="{{localize 'HOOP_EFFECTS.Overview.ResetCooldownsHint'}}">
+              <i class="fa-solid fa-rotate-left"></i> {{localize "HOOP_EFFECTS.Overview.ResetCooldowns"}}
+            </button>
+          {{/if}}
+        </header>
+        {{#if hasSubscriptions}}
+          <ul class="subscription-list">
+            {{#each subscriptions}}
+              <li class="subscription-row {{#unless enabled}}is-disabled{{/unless}} {{#if missing}}is-missing{{/if}}" title="{{description}}">
+                <div class="sub-main">
+                  <span class="sub-display">{{displayName}}</span>
+                  {{#if hasPreview}}
+                    <div class="sub-preview">
+                      {{#if preview.prefix}}
+                        <span class="preview-prefix">{{preview.prefix}}{{#if preview.isOnCooldown}} <span class="hoop-cooldown-active"><i class="fa-solid fa-hourglass-half"></i> {{localize "HOOP_EFFECTS.Overview.OnCooldown"}}</span>{{/if}}:</span>
+                      {{/if}}
+                      <span class="preview-items">
+                        {{#each preview.items}}
+                          <span class="preview-item {{#unless active}}is-future{{/unless}}">{{text}}</span>{{#unless @last}} · {{/unless}}
+                        {{/each}}
+                      </span>
+                    </div>
+                  {{/if}}
+                  {{#if source}}<span class="sub-source">{{source}}</span>{{/if}}
+                </div>
+                <div class="sub-actions">
+                  <button type="button" class="hoop-btn-square" data-action="toggle-subscription" data-subscription-id="{{subscriptionId}}" title="{{#if enabled}}{{localize 'HOOP_EFFECTS.Overview.Disable'}}{{else}}{{localize 'HOOP_EFFECTS.Overview.Enable'}}{{/if}}">
+                    <i class="fa-solid {{#if enabled}}fa-toggle-on{{else}}fa-toggle-off{{/if}}"></i>
+                  </button>
+                  {{#if ../isGM}}
+                    <button type="button" class="hoop-btn-square is-danger" data-action="delete-subscription" data-subscription-id="{{subscriptionId}}" title="{{localize 'HOOP_EFFECTS.Overview.Delete'}}">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  {{/if}}
+                </div>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          <p class="empty-hint">{{localize "HOOP_EFFECTS.Overview.NoSubscriptions"}}</p>
+        {{/if}}
+      </section>
+
+      {{#if isGM}}
+        <section class="library-pane">
+          <h3>{{localize "HOOP_EFFECTS.Overview.Library"}}</h3>
+          {{#if hasLibrary}}
+            <ul class="library-list">
+              {{#each library}}
+                <li class="library-row">
+                  <div class="lib-main">
+                    <div class="lib-name">{{name}}</div>
+                    {{#if description}}<div class="lib-description">{{description}}</div>{{/if}}
+                  </div>
+                  <button type="button" class="hoop-btn-square is-primary" data-action="open-subscribe" data-rule-id="{{id}}" title="{{localize 'HOOP_EFFECTS.Overview.Subscribe'}}">
+                    <i class="fa-solid fa-plus"></i>
+                    {{#if subscribedCount}}<span class="subscribed-count">×{{subscribedCount}}</span>{{/if}}
+                  </button>
+                </li>
+              {{/each}}
+            </ul>
+          {{else}}
+            <p class="empty-hint">{{localize "HOOP_EFFECTS.Overview.NoLibrary"}}</p>
+          {{/if}}
+        </section>
+      {{/if}}
+    </div>
+  {{else}}
+    <p class="empty-hint">{{localize "HOOP_EFFECTS.Overview.NoActors"}}</p>
+  {{/if}}
+</div>
