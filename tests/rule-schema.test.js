@@ -31,10 +31,15 @@ test("rule schema: phase-1 rule set is present", () => {
 });
 
 test("rule schema: each rule references a known hook", () => {
+  // NOTE: dnd5e.rollDamage is deliberately absent — it fires AFTER the
+  // damage chat message is created, so rules targeting it can't affect
+  // anything visible. Die manipulation belongs on
+  // dnd5e.postDamageRollConfiguration (built-but-unevaluated rolls).
   const knownHooks = new Set([
     "dnd5e.preRollAttack",
     "dnd5e.preRollDamage",
-    "dnd5e.rollDamage",
+    "dnd5e.postDamageRollConfiguration",
+    "dnd5e.preCalculateDamage",
     "dnd5e.preUseActivity",
     "midi-qol.RollComplete",
   ]);
@@ -44,6 +49,30 @@ test("rule schema: each rule references a known hook", () => {
       knownHooks.has(rule.on.hook),
       `rule ${rule.id}: on.hook "${rule.on.hook}" is not in the known set`
     );
+  }
+});
+
+test("rule schema: removed fields mutex/targetScope must not reappear", () => {
+  // Both were phantom schema fields with zero enforcement code — removed
+  // in v0.3 rather than left rotting the contract (roadmap §5.4). If a
+  // future slice implements real semantics, delete this test alongside
+  // the implementation.
+  const banned = ["mutex", "targetScope"];
+  const walk = (node, path, hits) => {
+    if (Array.isArray(node)) {
+      node.forEach((child, i) => walk(child, `${path}[${i}]`, hits));
+    } else if (node && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        if (banned.includes(key)) hits.push(`${path}.${key}`);
+        walk(value, `${path}.${key}`, hits);
+      }
+    }
+  };
+  for (const file of ruleFiles) {
+    const rule = JSON.parse(readFileSync(join(RULES_DIR, file), "utf8"));
+    const hits = [];
+    walk(rule, rule.id, hits);
+    assert.deepEqual(hits, [], `rule ${rule.id}: banned field(s) present: ${hits.join(", ")}`);
   }
 });
 

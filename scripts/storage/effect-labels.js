@@ -40,10 +40,11 @@ const LEDGER_RENDERERS = {
   },
   "crit-threshold-set": (entry) => `Crit on ${entry.value}+`,
   "dice-floor-applied": (entry) => {
+    const scope = [];
+    if (entry.faces != null) scope.push(`d${entry.faces}s`);
+    if (entry.damageType) scope.push(`${entry.damageType} damage`);
     const base = `Min die value ${entry.min}`;
-    if (entry.faces == null) return base;
-    const touched = entry.diceTouched > 0 ? `, ${entry.diceTouched} dice raised` : "";
-    return `${base} (on d${entry.faces}s${touched})`;
+    return scope.length ? `${base} (on ${scope.join(", ")})` : base;
   },
   "cooldown-consumed": () => null,  // bookkeeping; suppressed from user-facing strings
 };

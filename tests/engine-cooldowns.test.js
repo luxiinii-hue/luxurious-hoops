@@ -8,6 +8,8 @@ import {
   isValidKey,
   VALID_COOLDOWN_KEYS,
   periodToKeys,
+  keysForCombatAdvance,
+  stateHasAnyKey,
 } from "../scripts/engine/cooldowns.js";
 
 test("isAvailable: empty state is available", () => {
@@ -87,4 +89,48 @@ test("periodToKeys: day clears short, long, and day", () => {
 
 test("periodToKeys: unknown period returns empty", () => {
   assert.deepEqual(periodToKeys("nope"), []);
+});
+
+test("keysForCombatAdvance: turn advance resets once-per-turn only", () => {
+  assert.deepEqual(
+    keysForCombatAdvance({ advancedTurn: true, advancedRound: false }),
+    ["once-per-turn"]
+  );
+});
+
+test("keysForCombatAdvance: round advance resets turn AND round keys", () => {
+  // A round advance is also a turn change (turn resets to 0, so
+  // advancedTurn is false on the raw comparison — round wins).
+  assert.deepEqual(
+    keysForCombatAdvance({ advancedTurn: false, advancedRound: true }),
+    ["once-per-turn", "once-per-round"]
+  );
+});
+
+test("keysForCombatAdvance: no advance -> no keys", () => {
+  assert.deepEqual(keysForCombatAdvance({ advancedTurn: false, advancedRound: false }), []);
+});
+
+test("stateHasAnyKey: detects a consumed key across subscriptions", () => {
+  const state = consume({}, "sub-1", "once-per-turn", "msg-1");
+  assert.equal(stateHasAnyKey(state, ["once-per-turn"]), true);
+  assert.equal(stateHasAnyKey(state, ["once-per-round"]), false);
+  assert.equal(stateHasAnyKey({}, ["once-per-turn"]), false);
+  assert.equal(stateHasAnyKey(undefined, ["once-per-turn"]), false);
+});
+
+test("cooldown-key sharing: two once-per-turn subscriptions are independent", () => {
+  // Regression for roadmap §5.2 — Genie's Wrath and Sneak Attack both
+  // use the once-per-turn key on the same actor. Consuming one must not
+  // gate the other; a turn reset clears both.
+  let state = consume({}, "sub-wrath", "once-per-turn", "msg-1");
+  assert.equal(isAvailable(state, "sub-wrath", "once-per-turn", "msg-2"), false);
+  assert.equal(isAvailable(state, "sub-sneak", "once-per-turn", "msg-2"), true);
+
+  state = consume(state, "sub-sneak", "once-per-turn", "msg-2");
+  assert.equal(isAvailable(state, "sub-sneak", "once-per-turn", "msg-3"), false);
+
+  const after = resetForKeys(state, keysForCombatAdvance({ advancedTurn: true }));
+  assert.equal(isAvailable(after, "sub-wrath", "once-per-turn"), true);
+  assert.equal(isAvailable(after, "sub-sneak", "once-per-turn"), true);
 });

@@ -9,7 +9,6 @@
   "subscribable": true,
   "scope": "actor",
   "priority": 100,
-  "mutex": [],
   "parameters": [],
   "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
   "match": [

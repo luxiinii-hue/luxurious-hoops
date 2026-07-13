@@ -7,10 +7,17 @@ const mkCtx = (overrides = {}) => ({
   rule: { id: "test-rule" },
   subscription: { subscriptionId: "sub-1", parameters: { element: "fire" } },
   messageId: "msg-1",
-  config: { rolls: [{ parts: [] }], criticalThreshold: 20 },
+  // dnd5e 5.2.1 shape: crit threshold lives on the roll's own options
+  // (seeded from activity.criticalThreshold), not on the config.
+  config: { rolls: [{ parts: [], options: { criticalSuccess: 20 } }] },
   rolls: [],
   ...overrides,
 });
+
+// dnd5e 5.2.1 postDamageRollConfiguration hands us built-but-unevaluated
+// Roll instances: Die terms carry faces + a modifiers array; the damage
+// type sits on roll.options.
+const mkDie = (faces, modifiers = []) => ({ faces, modifiers });
 
 test("consume-cooldown: emits set-cooldown dispatch + cooldown-consumed ledger", () => {
   const ctx = mkCtx();
@@ -90,68 +97,90 @@ test("add-damage-part: no rolls[0] -> empty ledger, no throw, no push", () => {
   assert.deepEqual(out.dispatch, []);
 });
 
-test("crit-threshold: lowers threshold; ledger captures change", () => {
+test("crit-threshold: lowers rolls[0].options.criticalSuccess; ledger captures change", () => {
   const ctx = mkCtx();
   let out = applyEffect({ kind: "crit-threshold", value: 19 }, ctx);
-  assert.equal(ctx.config.criticalThreshold, 19);
+  assert.equal(ctx.config.rolls[0].options.criticalSuccess, 19);
   assert.deepEqual(out.ledger, [{ kind: "crit-threshold-set", value: 19, previous: 20 }]);
 
   out = applyEffect({ kind: "crit-threshold", value: 18 }, ctx);
-  assert.equal(ctx.config.criticalThreshold, 18);
+  assert.equal(ctx.config.rolls[0].options.criticalSuccess, 18);
   assert.deepEqual(out.ledger, [{ kind: "crit-threshold-set", value: 18, previous: 19 }]);
 
   out = applyEffect({ kind: "crit-threshold", value: 19 }, ctx);
   // Not lowered; ledger suppressed when no actual change.
-  assert.equal(ctx.config.criticalThreshold, 18);
+  assert.equal(ctx.config.rolls[0].options.criticalSuccess, 18);
   assert.deepEqual(out.ledger, []);
 });
 
-test("crit-threshold: sets when config exists but criticalThreshold missing", () => {
+test("crit-threshold: creates options when the roll has none", () => {
   const ctx = mkCtx({ config: { rolls: [{ parts: [] }] } });
   const out = applyEffect({ kind: "crit-threshold", value: 19 }, ctx);
-  assert.equal(ctx.config.criticalThreshold, 19);
+  assert.equal(ctx.config.rolls[0].options.criticalSuccess, 19);
   assert.equal(out.ledger.length, 1);
   assert.equal(out.ledger[0].previous, undefined);
 });
 
-test("dice-floor: rewrites results, ledger records dice touched", () => {
-  const ctx = mkCtx({
-    rolls: [
-      { terms: [{ faces: 6, results: [{ result: 1 }, { result: 2 }, { result: 3 }, { result: 6 }] }] }
-    ],
-  });
-  const out = applyEffect({ kind: "dice-floor", faces: 6, min: 3 }, ctx);
-  const results = ctx.rolls[0].terms[0].results.map(r => r.result);
-  assert.deepEqual(results, [3, 3, 3, 6]);
-  assert.deepEqual(out.ledger, [{ kind: "dice-floor-applied", min: 3, faces: 6, diceTouched: 2 }]);
+test("crit-threshold: no rolls[0] -> no-op, no throw", () => {
+  const ctx = mkCtx({ config: {} });
+  const out = applyEffect({ kind: "crit-threshold", value: 19 }, ctx);
+  assert.deepEqual(out, { dispatch: [], ledger: [] });
+  const ctx2 = mkCtx({ config: undefined });
+  const out2 = applyEffect({ kind: "crit-threshold", value: 19 }, ctx2);
+  assert.deepEqual(out2, { dispatch: [], ledger: [] });
 });
 
-test("dice-floor: ignores terms with non-matching face count; ledger reports zero touched", () => {
+test("dice-floor: pushes min modifier onto Die terms of unevaluated rolls", () => {
   const ctx = mkCtx({
-    rolls: [
-      { terms: [{ faces: 8, results: [{ result: 1 }, { result: 8 }] }] }
-    ],
+    rolls: [{ terms: [mkDie(6), { operator: "+" }, mkDie(6)] }],
   });
   const out = applyEffect({ kind: "dice-floor", faces: 6, min: 3 }, ctx);
-  assert.deepEqual(ctx.rolls[0].terms[0].results.map(r => r.result), [1, 8]);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, ["min3"]);
+  assert.deepEqual(ctx.rolls[0].terms[2].modifiers, ["min3"]);
+  assert.deepEqual(out.ledger, [{
+    kind: "dice-floor-applied", min: 3, faces: 6, damageType: null, diceTouched: 2,
+  }]);
+});
+
+test("dice-floor: idempotent — re-fire doesn't stack duplicate modifiers", () => {
+  const ctx = mkCtx({ rolls: [{ terms: [mkDie(6, ["min3"])] }] });
+  const out = applyEffect({ kind: "dice-floor", min: 3 }, ctx);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, ["min3"]);
   assert.deepEqual(out.ledger, []);
 });
 
-test("dice-floor: omitting faces applies to all dice", () => {
+test("dice-floor: ignores terms with non-matching face count", () => {
+  const ctx = mkCtx({ rolls: [{ terms: [mkDie(8)] }] });
+  const out = applyEffect({ kind: "dice-floor", faces: 6, min: 3 }, ctx);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, []);
+  assert.deepEqual(out.ledger, []);
+});
+
+test("dice-floor: omitting faces applies to all dice; non-Die terms skipped", () => {
   const ctx = mkCtx({
-    rolls: [
-      { terms: [
-          { faces: 6, results: [{ result: 1 }, { result: 6 }] },
-          { faces: 12, results: [{ result: 1 }, { result: 12 }] },
-        ]
-      }
-    ],
+    rolls: [{ terms: [mkDie(6), { operator: "+" }, mkDie(12), { number: 2 }] }],
   });
   const out = applyEffect({ kind: "dice-floor", min: 2 }, ctx);
-  assert.deepEqual(ctx.rolls[0].terms[0].results.map(r => r.result), [2, 6]);
-  assert.deepEqual(ctx.rolls[0].terms[1].results.map(r => r.result), [2, 12]);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, ["min2"]);
+  assert.deepEqual(ctx.rolls[0].terms[2].modifiers, ["min2"]);
   assert.equal(out.ledger[0].diceTouched, 2);
   assert.equal(out.ledger[0].faces, null);
+});
+
+test("dice-floor: damageType filter only touches matching rolls, resolves {param}", () => {
+  const ctx = mkCtx({
+    rolls: [
+      { options: { type: "fire" }, terms: [mkDie(6)] },
+      { options: { type: "cold" }, terms: [mkDie(6)] },
+      { options: { types: ["fire", "radiant"] }, terms: [mkDie(8)] },
+    ],
+  });
+  const out = applyEffect({ kind: "dice-floor", min: 2, damageType: "{element}" }, ctx);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, ["min2"]);
+  assert.deepEqual(ctx.rolls[1].terms[0].modifiers, []);          // cold untouched
+  assert.deepEqual(ctx.rolls[2].terms[0].modifiers, ["min2"]);    // types array match
+  assert.equal(out.ledger[0].damageType, "fire");
+  assert.equal(out.ledger[0].diceTouched, 2);
 });
 
 test("applyPipeline: runs effects in order, accumulates dispatch + ledger", () => {

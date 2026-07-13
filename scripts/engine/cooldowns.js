@@ -61,6 +61,26 @@ export function resetForKeys(state, keys) {
   return keys.reduce((acc, key) => resetByKey(acc, key), state);
 }
 
+// Maps a combat-tracker advance to the cooldown keys that reset.
+// RAW "once per turn" (Sneak Attack, Genie's Wrath) resets on EVERY
+// turn change — including other combatants' turns (a rogue can Sneak
+// Attack on an opportunity attack during an enemy's turn). A round
+// advance is also a turn change, and additionally resets once-per-round.
+export function keysForCombatAdvance({ advancedTurn, advancedRound }) {
+  if (advancedRound) return ["once-per-turn", "once-per-round"];
+  if (advancedTurn) return ["once-per-turn"];
+  return [];
+}
+
+// True if any subscription in the state has an entry under any of the
+// given keys — used to skip pointless server writes on combat advance.
+export function stateHasAnyKey(state, keys) {
+  if (!state) return false;
+  return Object.values(state).some(entries =>
+    keys.some(k => k in (entries ?? {}))
+  );
+}
+
 // Maps dnd5e.preCombatRecovery period names to our cooldown keys.
 // A long rest also clears short-rest cooldowns; a "day" period clears
 // short, long, and day.

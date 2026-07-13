@@ -9,11 +9,10 @@
   "subscribable": true,
   "scope": "actor",
   "priority": 100,
-  "mutex": [],
   "parameters": [],
-  "on": { "hook": "dnd5e.rollDamage", "phase": "post" },
+  "on": { "hook": "dnd5e.postDamageRollConfiguration", "phase": "pre" },
   "match": [
-    { "type": "trigger", "kind": "attack-hit", "weaponOnly": true, "targetScope": "per-roll" },
+    { "type": "trigger", "kind": "attack-hit", "weaponOnly": true },
     { "type": "condition", "kind": "weapon-property", "property": "two" }
   ],
   "do": [

@@ -9,7 +9,6 @@
   "subscribable": true,
   "scope": "actor",
   "priority": 100,
-  "mutex": [],
   "parameters": [
     {
       "name": "element",
@@ -20,7 +19,7 @@
   ],
   "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
   "match": [
-    { "type": "trigger", "kind": "attack-hit", "targetScope": "per-roll" },
+    { "type": "trigger", "kind": "attack-hit" },
     { "type": "gate", "kind": "cooldown-available", "key": "once-per-turn" }
   ],
   "do": [

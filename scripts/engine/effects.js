@@ -20,7 +20,7 @@
 //   { kind: "cooldown-consumed", key, subscriptionId }
 //   { kind: "damage-added", formula, formulaRaw, type, source }
 //   { kind: "crit-threshold-set", value, previous }
-//   { kind: "dice-floor-applied", min, faces, diceTouched }
+//   { kind: "dice-floor-applied", min, faces, damageType, diceTouched }
 
 import { substituteAll } from "./parameters.js";
 import { evaluate } from "./match.js";
@@ -108,20 +108,34 @@ const APPLIERS = {
   },
 
   "dice-floor": (effect, ctx) => {
+    // Operates on BUILT-BUT-UNEVALUATED Roll instances from
+    // dnd5e.postDamageRollConfiguration. The v0.2.x approach (rewriting
+    // results[].result on dnd5e.rollDamage) was invisible live:
+    // DamageRoll.build() evaluates AND posts the chat message before
+    // rollDamage fires, and Foundry Roll has no _recomputeTotal. Pushing
+    // Foundry's native `min` dice modifier pre-evaluation makes the
+    // floor part of the roll itself — visible in the tooltip, correct
+    // total.
+    //
+    // Optional filters:
+    //   faces      — only dice with this face count (e.g. 6 for d6-only)
+    //   damageType — only rolls whose options.type/.types match (supports
+    //                {param} substitution, e.g. Elemental Adept's {element})
+    const params = ctx.subscription?.parameters;
+    const damageType = effect.damageType
+      ? substituteAll(effect.damageType, ctx.actor, params)
+      : null;
+    const modifier = `min${effect.min}`;
     let diceTouched = 0;
-    const rolls = ctx.rolls ?? [];
-    for (const roll of rolls) {
+    for (const roll of ctx.rolls ?? []) {
+      if (damageType && !rollHasDamageType(roll, damageType)) continue;
       for (const term of roll.terms ?? []) {
-        if (!Array.isArray(term.results)) continue;
+        if (typeof term.faces !== "number" || !Array.isArray(term.modifiers)) continue;
         if (effect.faces !== undefined && term.faces !== effect.faces) continue;
-        for (const r of term.results) {
-          if (r.result < effect.min) {
-            r.result = effect.min;
-            diceTouched += 1;
-          }
-        }
+        if (term.modifiers.includes(modifier)) continue;  // idempotent re-fire
+        term.modifiers.push(modifier);
+        diceTouched += 1;
       }
-      if (typeof roll._recomputeTotal === "function") roll._recomputeTotal();
     }
     if (diceTouched === 0) return { dispatch: [], ledger: [] };
     return {
@@ -130,28 +144,58 @@ const APPLIERS = {
         kind: "dice-floor-applied",
         min: effect.min,
         faces: effect.faces ?? null,
+        damageType: damageType ?? null,
         diceTouched,
       }],
     };
   },
 
   "crit-threshold": (effect, ctx) => {
-    if (!ctx.config) return { dispatch: [], ledger: [] };
-    const previous = ctx.config.criticalThreshold;
-    if (typeof previous === "number") {
-      if (effect.value >= previous) {
-        return { dispatch: [], ledger: [] };
-      }
-      ctx.config.criticalThreshold = effect.value;
-    } else {
-      ctx.config.criticalThreshold = effect.value;
+    // dnd5e 5.2.1 reads the crit threshold from the D20 roll's own
+    // options — rolls[0].options.criticalSuccess, seeded from
+    // activity.criticalThreshold in AttackActivity#rollAttack — NOT from
+    // a top-level config field. v0.2.x wrote config.criticalThreshold,
+    // which nothing in dnd5e reads, so Improved Critical silently
+    // no-opped live.
+    const roll = ctx.config?.rolls?.[0];
+    if (!roll) {
+      warn("effect.crit-threshold-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: "no rolls[0] on attack config",
+        configShape: {
+          hasConfig: !!ctx.config,
+          hasRolls: Array.isArray(ctx.config?.rolls),
+          rollsLength: ctx.config?.rolls?.length,
+        },
+      });
+      return { dispatch: [], ledger: [] };
     }
+    roll.options = roll.options ?? {};
+    const previous = roll.options.criticalSuccess;
+    // Min semantics: only ever lower the threshold, so Improved Critical
+    // (19) and Superior Critical (18) compose regardless of order.
+    if (typeof previous === "number" && effect.value >= previous) {
+      return { dispatch: [], ledger: [] };
+    }
+    roll.options.criticalSuccess = effect.value;
     return {
       dispatch: [],
       ledger: [{ kind: "crit-threshold-set", value: effect.value, previous }],
     };
   },
 };
+
+// dnd5e 5.2.1 damage roll configs carry the damage type on the roll's
+// options — `type` (resolved single type) and/or `types` (candidate set
+// when the part offers a choice). `types` is an Array in the configs
+// built by base-activity, but tolerate a Set defensively.
+function rollHasDamageType(roll, damageType) {
+  const type = roll?.options?.type;
+  if (type === damageType) return true;
+  const types = roll?.options?.types;
+  if (Array.isArray(types)) return types.includes(damageType);
+  return types?.has?.(damageType) === true;
+}
 
 export function applyEffect(effect, ctx) {
   if (effect?.if) {

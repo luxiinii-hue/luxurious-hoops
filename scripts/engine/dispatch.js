@@ -18,7 +18,13 @@ import { log, warn } from "../logger.js";
 import { evaluate } from "./match.js";
 import { applyPipeline } from "./effects.js";
 import { indexByHook } from "./rule-loader.js";
-import { resetForKeys, periodToKeys, consume as consumeCooldown } from "./cooldowns.js";
+import {
+  resetForKeys,
+  periodToKeys,
+  keysForCombatAdvance,
+  stateHasAnyKey,
+  consume as consumeCooldown,
+} from "./cooldowns.js";
 import { MODULE_ID } from "../settings.js";
 import { renderLedgerListHTML } from "../storage/effect-labels.js";
 
@@ -72,53 +78,54 @@ const CONTEXT_BUILDERS = {
     };
   },
 
-  "dnd5e.preRollDamage": (args, base) => {
-    const [config] = args;
-    const activity = config?.subject ?? config?.activity;
-    const actor = activity?.actor ?? config?.subject?.actor ?? config?.actor;
-    const item = activity?.item;
-    const spellLevel = config?.spell?.level
-      ?? activity?.spell?.level
-      ?? item?.system?.level;
+  "dnd5e.preRollDamage": (args, base) => damageCtxFromConfig(args[0], base),
 
-    // attackResult is "hit" ONLY for attack-roll-based activities. For
-    // save-based spells (Fireball) or auto-hit damage (Magic Missile),
-    // there is no attack roll outcome — leave attackResult null so the
-    // `attack-hit` trigger correctly rejects them.
-    const activityType = activity?.type
-      ?? activity?.constructor?.metadata?.type;
-    const actionType = activity?.actionType;
-    const isAttackBased = activityType === "attack"
-      || ["mwak", "rwak", "msak", "rsak"].includes(actionType);
-
+  // Fires in BasicRoll.buildConfigure with BUILT-BUT-UNEVALUATED Roll
+  // instances — the only point where die-manipulation (dice-floor's
+  // `min` modifiers) is still visible in the posted roll. There is
+  // deliberately NO builder for dnd5e.rollDamage: DamageRoll.build()
+  // evaluates AND posts the chat message before that hook fires, so any
+  // mutation there is invisible (v0.2.x GWF bug).
+  "dnd5e.postDamageRollConfiguration": (args, base) => {
+    const [rolls, config] = args;
     return {
-      ...base,
-      actor,
-      activity,
-      weapon: item?.type === "weapon" ? item : null,
-      config,
-      spellLevel,
-      messageId: config?.messageId ?? config?.message?.id ?? null,
-      attackResult: isAttackBased ? "hit" : null,
-    };
-  },
-
-  "dnd5e.rollDamage": (args, base) => {
-    const [rolls, data] = args;
-    const activity = data?.subject;
-    const actor = activity?.actor;
-    const item = activity?.item;
-    return {
-      ...base,
-      actor,
-      activity,
-      weapon: item?.type === "weapon" ? item : null,
+      ...damageCtxFromConfig(config, base),
       rolls: Array.isArray(rolls) ? rolls : (rolls ? [rolls] : []),
-      messageId: data?.messageId ?? data?.message?.id ?? null,
-      attackResult: "hit",
     };
   },
 };
+
+// Shared by the two damage-side builders — both receive the same
+// DamageRollProcessConfiguration, just at different pipeline stages.
+function damageCtxFromConfig(config, base) {
+  const activity = config?.subject ?? config?.activity;
+  const actor = activity?.actor ?? config?.subject?.actor ?? config?.actor;
+  const item = activity?.item;
+  const spellLevel = config?.spell?.level
+    ?? activity?.spell?.level
+    ?? item?.system?.level;
+
+  // attackResult is "hit" ONLY for attack-roll-based activities. For
+  // save-based spells (Fireball) or auto-hit damage (Magic Missile),
+  // there is no attack roll outcome — leave attackResult null so the
+  // `attack-hit` trigger correctly rejects them.
+  const activityType = activity?.type
+    ?? activity?.constructor?.metadata?.type;
+  const actionType = activity?.actionType;
+  const isAttackBased = activityType === "attack"
+    || ["mwak", "rwak", "msak", "rsak"].includes(actionType);
+
+  return {
+    ...base,
+    actor,
+    activity,
+    weapon: item?.type === "weapon" ? item : null,
+    config,
+    spellLevel,
+    messageId: config?.messageId ?? config?.message?.id ?? null,
+    attackResult: isAttackBased ? "hit" : null,
+  };
+}
 
 function buildContextForHook(hookName, hookArgs, baseCtx) {
   const builder = CONTEXT_BUILDERS[hookName];
@@ -353,15 +360,31 @@ function installResetListeners() {
     const advancedTurn =
       typeof changes?.turn === "number" &&
       changes.turn > (combat.previous?.turn ?? -1);
-    if (!advancedRound && !advancedTurn) return;
-    const raw = combat.combatant?.actor;
-    const actor = resolveCooldownActor(raw);
-    if (!actor) return;
-    if (!actor.testUserPermission?.(game.user, "OWNER")) return;
-    try {
-      await resetActorCooldowns(actor, ["once-per-turn"]);
-    } catch (e) {
-      warn("resetActorCooldowns:turn", e);
+    const keys = keysForCombatAdvance({ advancedTurn, advancedRound });
+    if (keys.length === 0) return;
+
+    // RAW "once per turn" resets for EVERY combatant on every turn
+    // change, not just the newly active one — a rogue Sneak Attacks
+    // again on an opportunity attack during an enemy's turn. Loop all
+    // combatants; each client resets only the actors it owns (the
+    // multi-client permission-gated pattern — idempotent, so overlap
+    // between GM and player clients is harmless). Unlinked tokens of
+    // the same prototype dedupe via the processed set.
+    const processed = new Set();
+    for (const combatant of combat.combatants ?? []) {
+      const actor = resolveCooldownActor(combatant?.actor);
+      if (!actor || processed.has(actor.id)) continue;
+      processed.add(actor.id);
+      if (!actor.testUserPermission?.(game.user, "OWNER")) continue;
+      // Skip actors with none of the target keys consumed — avoids a
+      // server round-trip per combatant per turn change.
+      const state = actor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
+      if (!stateHasAnyKey(state, keys)) continue;
+      try {
+        await resetActorCooldowns(actor, keys);
+      } catch (e) {
+        warn("resetActorCooldowns:turn", e);
+      }
     }
   });
 

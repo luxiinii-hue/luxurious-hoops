@@ -57,13 +57,18 @@ test("ledgerEntryToString: crit-threshold-set", () => {
 });
 
 test("ledgerEntryToString: dice-floor-applied with faces", () => {
-  const s = ledgerEntryToString({ kind: "dice-floor-applied", min: 3, faces: 6, diceTouched: 2 });
-  assert.equal(s, "Min die value 3 (on d6s, 2 dice raised)");
+  const s = ledgerEntryToString({ kind: "dice-floor-applied", min: 3, faces: 6, damageType: null, diceTouched: 2 });
+  assert.equal(s, "Min die value 3 (on d6s)");
 });
 
 test("ledgerEntryToString: dice-floor-applied without faces", () => {
-  const s = ledgerEntryToString({ kind: "dice-floor-applied", min: 2, faces: null, diceTouched: 0 });
+  const s = ledgerEntryToString({ kind: "dice-floor-applied", min: 2, faces: null, damageType: null, diceTouched: 0 });
   assert.equal(s, "Min die value 2");
+});
+
+test("ledgerEntryToString: dice-floor-applied with damageType (Elemental Adept shape)", () => {
+  const s = ledgerEntryToString({ kind: "dice-floor-applied", min: 2, faces: null, damageType: "fire", diceTouched: 1 });
+  assert.equal(s, "Min die value 2 (on fire damage)");
 });
 
 test("ledgerEntryToString: cooldown-consumed is suppressed (returns null)", () => {
