@@ -34,17 +34,16 @@ test("consume-cooldown: messageId null when missing from ctx", () => {
   assert.equal(out.dispatch[0].messageId, null);
 });
 
-test("add-damage-part: pushes part to first damage roll AND emits ledger", () => {
+test("add-damage-part: pushes bracket-flavored string into first damage roll AND emits ledger", () => {
   const ctx = mkCtx();
   const out = applyEffect(
     { kind: "add-damage-part", formula: "@attributes.prof", type: "{element}" },
     ctx
   );
+  // dnd5e 5.x parts are strings with bracket-flavor type annotation.
+  // Single-term formula -> no parens needed.
   assert.equal(ctx.config.rolls[0].parts.length, 1);
-  assert.equal(ctx.config.rolls[0].parts[0].formula, "4");
-  assert.equal(ctx.config.rolls[0].parts[0].type, "fire");
-  assert.equal(ctx.config.rolls[0].parts[0].source.ruleId, "test-rule");
-  assert.equal(ctx.config.rolls[0].parts[0].source.subscriptionId, "sub-1");
+  assert.equal(ctx.config.rolls[0].parts[0], "4[fire]");
 
   assert.deepEqual(out.dispatch, []);
   assert.equal(out.ledger.length, 1);
@@ -53,6 +52,26 @@ test("add-damage-part: pushes part to first damage roll AND emits ledger", () =>
   assert.equal(out.ledger[0].formulaRaw, "@attributes.prof");
   assert.equal(out.ledger[0].type, "fire");
   assert.equal(out.ledger[0].source, "proficiency bonus");
+});
+
+test("add-damage-part: multi-term formula wraps in parens before flavor", () => {
+  const ctx = mkCtx();
+  const out = applyEffect(
+    { kind: "add-damage-part", formula: "1d6 + 2", type: "fire" },
+    ctx
+  );
+  assert.equal(ctx.config.rolls[0].parts[0], "(1d6 + 2)[fire]");
+  assert.equal(out.ledger[0].formula, "1d6 + 2");
+});
+
+test("add-damage-part: no type yields a bare formula string (no brackets)", () => {
+  const ctx = mkCtx();
+  const out = applyEffect(
+    { kind: "add-damage-part", formula: "@attributes.prof", type: "" },
+    ctx
+  );
+  assert.equal(ctx.config.rolls[0].parts[0], "4");
+  assert.equal(out.ledger[0].type, "");
 });
 
 test("add-damage-part: ledger source null for unknown formula", () => {
@@ -196,7 +215,7 @@ test("applyEffect: 'if' condition runs effect when class level meets threshold",
     ctx
   );
   assert.equal(ctx.config.rolls[0].parts.length, 1);
-  assert.equal(ctx.config.rolls[0].parts[0].formula, "1d4");
+  assert.equal(ctx.config.rolls[0].parts[0], "1d4[fire]");
   assert.equal(out.ledger.length, 1);
 });
 
@@ -243,6 +262,6 @@ test("applyPipeline: Genie's Wrath WL5 shape adds one damage part (PB only)", ()
   ];
   const out = applyPipeline(wrathPipeline, ctx);
   assert.equal(ctx.config.rolls[0].parts.length, 1);
-  assert.equal(ctx.config.rolls[0].parts[0].formula, "3");
+  assert.equal(ctx.config.rolls[0].parts[0], "3[fire]");
   assert.equal(out.ledger.filter(l => l.kind === "damage-added").length, 1);
 });

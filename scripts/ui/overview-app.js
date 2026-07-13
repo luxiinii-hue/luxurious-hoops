@@ -166,14 +166,27 @@ export class OverviewApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   // V13 build 351: ApplicationV2.#render calls _updatePosition before
-  // _replaceHTML attaches the element on the scene-control launch path.
-  // `height: "auto"` (DEFAULT_OPTIONS above) is necessary but not
-  // sufficient — the auto-height computation needs an attached element
-  // to measure. Bail until this.element exists; subsequent renders run
-  // the normal Foundry path.
+  // _replaceHTML attaches the new content on the scene-control launch
+  // path. `height: "auto"` (DEFAULT_OPTIONS above) is necessary but not
+  // sufficient — even when this.element is truthy, super._updatePosition
+  // reads a content descendant (.window-content / part body) that
+  // doesn't exist yet during the first render and crashes with
+  // `Cannot read properties of null (reading 'offsetWidth')`. v0.2.0
+  // tried the cheap `if (!this.element)` guard; v0.2.1 adds a try/catch
+  // because the null-target is a descendant, not this.element itself.
+  // Suppression is safe: setPosition gets called again after the content
+  // attaches, at which point super._updatePosition succeeds.
   _updatePosition(position) {
     if (!this.element) return position ?? this.position;
-    return super._updatePosition(position);
+    try {
+      return super._updatePosition(position);
+    } catch (e) {
+      warn("_updatePosition.suppressed", {
+        message: e?.message,
+        hint: "V13 first-render race; super retries on subsequent setPosition calls.",
+      });
+      return position ?? this.position;
+    }
   }
 
   // --- Static action handlers ('this' is bound to the instance by ApplicationV2) ---

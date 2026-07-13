@@ -133,8 +133,64 @@ function getSubscriptionsOnActor(actor, ruleId) {
   return all.filter(s => s?.ruleId === ruleId && s?.enabled !== false);
 }
 
+// Cooldown actor normalisation.
+//
+// For unlinked tokens, `tokenActor.setFlag(...)` writes to a TokenDelta
+// layered on the prototype's flags. The overview's "Reset cooldowns"
+// button uses `game.actors.get(id)` and so always operates on the
+// prototype document. Without normalisation, the engine consume path
+// (which gets actor from `activity.actor` — the token-actor) and the
+// overview clear path operate on different stores: clearing prototype
+// flags leaves the token-delta entry intact, so the gate keeps reading
+// "consumed" even after the user clicked Reset.
+//
+// v0.2.1: pin ALL cooldown read/write to the prototype document. This
+// means unlinked-token actors share cooldowns by prototype id — fine
+// for phase-1 PC-centric rules; revisit when target-state matchers
+// land in v0.4.
+function resolveCooldownActor(actor) {
+  if (!actor) return null;
+  if (actor.isToken && typeof game?.actors?.get === "function") {
+    const proto = game.actors.get(actor.id);
+    if (proto) return proto;
+  }
+  return actor;
+}
+
 function getCooldownState(actor) {
-  return actor?.flags?.[MODULE_ID]?.cooldowns ?? {};
+  const a = resolveCooldownActor(actor);
+  return a?.flags?.[MODULE_ID]?.cooldowns ?? {};
+}
+
+// Foundry V13 `Document#update` (and therefore `setFlag` underneath)
+// defaults to `recursive: true` — object values are DEEP-MERGED into the
+// existing data, not replaced. That means:
+//   - `setFlag("hoop-effects", "cooldowns", {})` is a NO-OP against any
+//     existing cooldown entries: empty source merges nothing in.
+//   - `setFlag("hoop-effects", "cooldowns", stateWithFewerKeys)` adds /
+//     updates the present keys but does NOT remove keys that are missing
+//     from the new state — so the per-turn reset can't actually delete
+//     once-per-turn entries either.
+//
+// This was the actual reason the v0.2.0/.1 "Reset cooldowns" button
+// appeared to do nothing: the setFlag committed successfully but didn't
+// change the data. We need `unsetFlag` first (which uses `-=cooldowns`
+// internally to delete the field), then optionally setFlag to write the
+// new shape. v0.2.2 routes every cooldown write through this helper.
+async function writeCooldownState(actor, newState) {
+  if (!actor) return;
+  try {
+    await actor.unsetFlag(MODULE_ID, "cooldowns");
+  } catch (e) {
+    warn("writeCooldownState:unset", { actor: actor?.name, message: e?.message });
+  }
+  if (newState && Object.keys(newState).length > 0) {
+    try {
+      await actor.setFlag(MODULE_ID, "cooldowns", newState);
+    } catch (e) {
+      warn("writeCooldownState:set", { actor: actor?.name, message: e?.message });
+    }
+  }
 }
 
 async function applyHookSideEffects(actor, sideEffects) {
@@ -142,15 +198,26 @@ async function applyHookSideEffects(actor, sideEffects) {
   const cooldownSets = sideEffects.filter(s => s?.kind === "set-cooldown");
   if (cooldownSets.length === 0) return;
 
-  let state = getCooldownState(actor);
+  const targetActor = resolveCooldownActor(actor);
+  let state = getCooldownState(targetActor);
+  log("cooldown.consume.start", {
+    actor: targetActor?.name,
+    actorUuid: targetActor?.uuid,
+    isToken: !!targetActor?.isToken,
+    sourceWasToken: !!actor?.isToken,
+    cooldownSets: cooldownSets.map(s => ({ subscriptionId: s.subscriptionId, key: s.key })),
+    stateBefore: state,
+  });
+
   for (const s of cooldownSets) {
     state = consumeCooldown(state, s.subscriptionId, s.key, s.messageId);
   }
-  try {
-    await actor.setFlag(MODULE_ID, "cooldowns", state);
-  } catch (e) {
-    warn("applyHookSideEffects:setFlag", e);
-  }
+  await writeCooldownState(targetActor, state);
+  log("cooldown.consume.committed", {
+    actor: targetActor?.name,
+    actorUuid: targetActor?.uuid,
+    stateAfter: targetActor.getFlag?.(MODULE_ID, "cooldowns") ?? {},
+  });
 }
 
 // ---- Dispatch loop ----------------------------------------------------
@@ -223,12 +290,15 @@ function runRule(rule, hookName, hookArgs) {
       firstFailedAt: matchResult.firstFailedAt,
       contextProbe: {
         hasActor: !!ctx.actor,
+        actorUuid: ctx.actor?.uuid,
+        isToken: !!ctx.actor?.isToken,
         hasActivity: !!ctx.activity,
         activityType: ctx.activity?.constructor?.name,
         hasWeapon: !!ctx.weapon,
         weaponProperties: ctx.weapon?.system?.properties,
         attackResult: ctx.attackResult,
         spellLevel: ctx.spellLevel,
+        cooldownState: ctx.cooldownState,
       },
     });
     if (!matchResult.matched) continue;
@@ -284,7 +354,8 @@ function installResetListeners() {
       typeof changes?.turn === "number" &&
       changes.turn > (combat.previous?.turn ?? -1);
     if (!advancedRound && !advancedTurn) return;
-    const actor = combat.combatant?.actor;
+    const raw = combat.combatant?.actor;
+    const actor = resolveCooldownActor(raw);
     if (!actor) return;
     if (!actor.testUserPermission?.(game.user, "OWNER")) return;
     try {
@@ -295,7 +366,8 @@ function installResetListeners() {
   });
 
   Hooks.on("dnd5e.preCombatRecovery", async (combatant, periods) => {
-    const actor = combatant?.actor;
+    const raw = combatant?.actor;
+    const actor = resolveCooldownActor(raw);
     if (!actor) return;
     if (!actor.testUserPermission?.(game.user, "OWNER")) return;
     const keys = (periods ?? []).flatMap(periodToKeys);
@@ -311,25 +383,65 @@ function installResetListeners() {
 // Public: programmatic / UI-triggered cooldown clear for a single
 // actor. Used by the OverviewApp "Reset cooldowns" button so testing
 // out-of-combat doesn't require console commands.
+//
+// v0.2.1: clear hits BOTH the prototype (canonical store under the new
+// resolveCooldownActor normalisation) AND any unlinked token-actors on
+// the current scene that share this actor's prototype id, so legacy
+// state on token-deltas from previous engine writes is also wiped.
 export async function clearAllCooldownsForActor(actor) {
   if (!actor) return;
-  if (!actor.testUserPermission?.(game.user, "OWNER")) {
-    warn("clearAllCooldownsForActor: no permission", { actor: actor.name });
+
+  const proto = resolveCooldownActor(actor);
+  if (!proto?.testUserPermission?.(game.user, "OWNER")) {
+    warn("clearAllCooldownsForActor: no permission", { actor: proto?.name });
     return;
   }
-  try {
-    await actor.setFlag(MODULE_ID, "cooldowns", {});
-    log("cooldown.cleared-all", { actor: actor.name });
-  } catch (e) {
-    warn("clearAllCooldownsForActor", e);
+
+  const before = proto.getFlag?.(MODULE_ID, "cooldowns") ?? {};
+  await writeCooldownState(proto, {});
+  const after = proto.getFlag?.(MODULE_ID, "cooldowns") ?? {};
+  log("cooldown.cleared-all", {
+    actor: proto.name,
+    actorUuid: proto.uuid,
+    isToken: !!proto.isToken,
+    stateBefore: before,
+    stateAfter: after,
+    actuallyCleared: Object.keys(after).length === 0,
+  });
+
+  // Also wipe token-deltas for any unlinked tokens of this prototype in
+  // the current scene. For linked tokens the token.actor === proto, so
+  // the loop early-continues. For unlinked, the engine wrote to the
+  // token-delta in v0.2.0 and earlier — leaving stale state that the
+  // merged-flag view will keep surfacing on attacks from that token.
+  const placeables = canvas?.tokens?.placeables ?? [];
+  for (const t of placeables) {
+    if (t.document?.actorId !== proto.id) continue;
+    if (t.document?.actorLink === true) continue;       // linked => same doc as proto
+    const tActor = t.actor;
+    if (!tActor || tActor === proto) continue;
+    if (!tActor.testUserPermission?.(game.user, "OWNER")) continue;
+    const tBefore = tActor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
+    await writeCooldownState(tActor, {});
+    log("cooldown.cleared-all.token", {
+      tokenId: t.id,
+      actor: tActor.name,
+      actorUuid: tActor.uuid,
+      stateBefore: tBefore,
+    });
   }
 }
 
 async function resetActorCooldowns(actor, keys) {
   const current = actor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
   const next = resetForKeys(current, keys);
-  await actor.setFlag(MODULE_ID, "cooldowns", next);
-  log("cooldown.reset", { actor: actor.name, keys });
+  await writeCooldownState(actor, next);
+  log("cooldown.reset", {
+    actor: actor.name,
+    actorUuid: actor.uuid,
+    keys,
+    stateAfter: actor.getFlag?.(MODULE_ID, "cooldowns") ?? {},
+  });
 }
 
 // ---- Chat-card on rule fire -------------------------------------------

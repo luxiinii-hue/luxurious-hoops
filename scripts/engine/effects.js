@@ -69,23 +69,30 @@ const APPLIERS = {
       return { dispatch: [], ledger: [] };
     }
 
+    // dnd5e 5.x preRollDamage parts are STRING formulas with damage type
+    // encoded as bracket-flavor annotation: `<formula>[<type>]`. The Roll
+    // engine parses brackets as the term's flavor; dnd5e reads it as the
+    // damage type. v0.2.2 and earlier pushed `{formula, type, source}`
+    // objects which dnd5e's DamageRoll.buildConfigure stringified to
+    // "[object Object]", crashing Foundry's PEG roll parser on the
+    // leading "[" and aborting the entire weapon damage roll.
+    //
+    // Wrap multi-term formulas in parens so the flavor applies to the
+    // whole expression: `1d6 + 2[fire]` flavors only `2`, but
+    // `(1d6 + 2)[fire]` flavors the sum.
     const partsBefore = ctx.config.rolls[0].parts?.length ?? 0;
     ctx.config.rolls[0].parts = ctx.config.rolls[0].parts ?? [];
-    ctx.config.rolls[0].parts.push({
-      formula,
-      type,
-      source: {
-        ruleId: ctx.rule?.id,
-        subscriptionId: ctx.subscription?.subscriptionId,
-      },
-    });
+    const isMultiTerm = /[+\-*/\s]/.test(formula ?? "");
+    const wrappedFormula = isMultiTerm ? `(${formula})` : (formula ?? "");
+    const partString = type ? `${wrappedFormula}[${type}]` : wrappedFormula;
+    ctx.config.rolls[0].parts.push(partString);
     const partsAfter = ctx.config.rolls[0].parts.length;
 
     log("effect.damage-part-pushed", {
       ruleId: ctx.rule?.id,
       partsBefore,
       partsAfter,
-      pushed: { formula, type },
+      pushed: partString,
     });
 
     return {

@@ -50,12 +50,18 @@ export class SubscribeApp extends HandlebarsApplicationMixin(ApplicationV2) {
     };
   }
 
-  // Defensive: same V13 first-render race as OverviewApp. SubscribeApp
-  // is opened from a click action inside OverviewApp so it may not hit
-  // the exact same path, but the cost of the guard is trivial.
+  // Same V13 first-render race fix as OverviewApp — see that file for
+  // the full diagnosis. Mirror the try/catch wrap because Foundry's
+  // own _updatePosition can read descendant elements before they're
+  // attached even when this.element itself is truthy.
   _updatePosition(position) {
     if (!this.element) return position ?? this.position;
-    return super._updatePosition(position);
+    try {
+      return super._updatePosition(position);
+    } catch (e) {
+      warn("_updatePosition.suppressed", { message: e?.message });
+      return position ?? this.position;
+    }
   }
 
   static async #onSubmit(event, form, formData) {

@@ -22,7 +22,7 @@ For full architectural rationale see `~/.claude/plans/proceed-with-your-recommen
 Rules live as JSON in `scripts/rules/*.json`. Engine loads them at `ready`, indexes `hookName → ruleIds`, registers one Foundry hook handler per indexed hook. Each handler resolves the affected actor, reads its subscriptions, builds a normalised ctx, runs `match: []` (AND-list, short-circuits), and on match runs `do: []` (ordered effect pipeline emitting side-effect descriptors that the dispatch layer applies after).
 
 ```
-modules/hoop-effects/scripts/
+scripts/                                     (module root in this repo)
 ├── main.js                                  init/setup/ready wiring, scene-control button, BUILT_IN_RULE_IDS array
 ├── settings.js                              MODULE_ID + SETTING_KEYS + registerAll()
 ├── logger.js                                tagged `hoop-effects | ctx` console
@@ -148,16 +148,21 @@ Midi v13+ uses `MIXED` libWrapper wrappers, so native `dnd5e.*` hooks still fire
 
 Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 polish = custom sword-with-star SVG asset). Both `onClick` and `onChange` fire `openOverview()`, which reuses an open OverviewApp via `foundry.applications.instances` lookup before creating one.
 
-## Current MVP state (uncommitted in tree)
+## Current state
 
 - ✅ Slice 1: skeleton + boot logging
 - ✅ Slice 2: engine core (5 pure-logic modules + dispatch skeleton)
 - ✅ Slice 3: 3 phase-1 rules wired (improved-critical, genies-wrath, great-weapon-fighting)
 - ✅ Slice 4: scene control + OverviewApp + SubscribeApp + storage helpers
-- ⏳ Slice 5: Graze (Midi `RollComplete`-coupled on-miss damage) + Overchannel (preUseActivity popup via socketlib + maximize + self-damage)
-- ⏳ Slice 6: cross-cutting (reroll dedup, undo skip, unlinked-token resolution, multi-target idempotency, Hoop/AE/Midi duplicate detection) + live verification
+- ✅ Slice 5a: observability — chat card on rule fire, per-subscription preview, live cooldown indicator (v0.2.0)
+- ✅ Slice 5b: unlinked-token cooldown normalization + `_updatePosition` try/catch (v0.2.1, see tripwires 6 + 7)
+- ✅ Slice 5b': `setFlag` deep-merge fix via `writeCooldownState` helper that does `unsetFlag` + `setFlag` (v0.2.2, the actual root cause of "Reset cooldowns doesn't do anything")
+- ✅ Slice 5b'': `add-damage-part` push-shape fix — dnd5e 5.x `rolls[].parts` are STRINGS with bracket-flavor type annotation (`<formula>[<type>]`), not `{formula, type, source}` objects. v0.2.0–v0.2.2 pushed objects which dnd5e stringified to `"[object Object]"`, crashing Foundry's PEG roll parser and aborting the weapon damage roll entirely. v0.2.3 pushes bracket-flavored strings (multi-term formulas wrap in parens so flavor binds the whole expression). See tripwire 8.
+- ⏳ Slice 5c: Graze (Midi `RollComplete`-coupled on-miss damage) + Overchannel (preUseActivity popup via socketlib + maximize + self-damage)
+- ⏳ Slice 6: cross-cutting (reroll dedup, undo skip, multi-target idempotency, Hoop/AE/Midi duplicate detection) + live verification
+- 📋 Roadmap: `docs/2026-05-14-effects-and-presentation-roadmap.md` — tier 1/2/3 capability map + presentation surface inventory + v0.3 → v1.0 build order
 
-206 unit tests passing (`npm test`). Current build: `dist/hoop-effects-0.1.0.zip` (23 KB).
+104 unit tests passing (`npm test`). Current build: `dist/hoop-effects-0.2.3.zip`.
 
 ## Open tripwires (verify in live Foundry before assuming)
 
@@ -166,6 +171,12 @@ Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 po
 3. **Hook registration order vs Midi**: documented above — phase-1 rules don't care; revisit if a future rule needs first-mutation position.
 4. **GWF gates `two` property only**. Versatile-wielded-2H doesn't trigger; needs activity-context choice tracking (deferred to v0.5).
 5. **`:has()` CSS selector** in `styles/hoop-effects.css` for GM two-column layout. Should work in V13 Electron Chromium; if single-column GM view ever shows up, swap to a body-class set in `_prepareContext`.
+6. **Unlinked-token cooldown state — v0.2.0 bug, v0.2.1 partial fix, v0.2.2 actual fix.** Two compounding bugs here, only the second is the real one:
+   - **(a) Actor-instance mismatch** (v0.2.0): dnd5e activity hooks pass `activity.actor` which for an unlinked token is the SYNTHESIZED actor; `tokenActor.setFlag` writes to a TokenDelta layered on the prototype. The overview's "Reset" button uses `game.actors.get(id)` (prototype). Different stores. v0.2.1's `resolveCooldownActor` in `engine/dispatch.js` pins ALL cooldown read/write to the prototype. Trade-off: unlinked tokens of the same prototype share cooldowns.
+   - **(b) `setFlag` deep-merge default** (the REAL root cause, v0.2.2): Foundry's `Document#update` (and therefore `setFlag`) deep-merges object values by default. `setFlag("hoop-effects", "cooldowns", {})` does NOT replace the existing cooldowns map — the empty source merges nothing into the existing entries and leaves them untouched. The "Reset" button's setFlag committed cleanly with no errors, returned a resolved promise, but the state was never actually changed. Per-turn reset (`resetActorCooldowns`) had the same bug: writing a state with missing keys doesn't delete those keys, deep-merge preserves them. v0.2.2's `writeCooldownState` helper unsetFlags first (which uses `-=cooldowns` internally to delete), then setFlags the new value if non-empty. Two awaits per write, but correct. See workspace CLAUDE.md "**`setFlag` with an object value DOES NOT replace — it deep-merges**" for the platform-level pattern.
+   **Diagnostic logs to watch:** `cooldown.consume.committed.stateAfter`, `cooldown.cleared-all.actuallyCleared`, `cooldown.reset.stateAfter` — these re-read the flag after the write and report what's actually persisted. If `actuallyCleared` is `false` or `stateAfter` doesn't match the intent, deep-merge has re-regressed (someone added a path that bypasses `writeCooldownState`).
+7. **`_updatePosition` first-render crash needs a try/catch, not just an `if (!this.element)` guard.** V13 build 351's super `_updatePosition` reads a content DESCENDANT (`.window-content` / part body) that isn't attached yet during the scene-control launch path's first render. The cheap guard in `Laps/CLAUDE.md` ("Pair `height: 'auto'` with a defensive override") is necessary but not sufficient — `this.element` itself is truthy at that point, the null target is a child. v0.2.1's pattern: `try { return super._updatePosition(position); } catch (e) { warn(...); return position ?? this.position; }`. Suppression is safe because setPosition fires again after the content attaches; the user-facing window snaps to position on the second pass.
+8. **dnd5e 5.x `rolls[].parts` are STRINGS, not objects.** The `dnd5e.preRollDamage` hook config has `rolls[i].parts: string[]`. Each entry is a Foundry Roll formula like `"1d8"` or `"@mod"`, and the damage TYPE is encoded inline as bracket-flavor: `"1d6[fire]"`, `"@abilities.cha.mod[radiant]"` (per the dnd5e wiki Active-Effect-Guide examples — same format as `system.bonuses.mwak.damage`). dnd5e's `DamageRoll.buildConfigure` maps over `parts` and calls `new DamageRoll(formula)` per entry. **Pushing an object into `parts` is fatal** — dnd5e doesn't extract `.formula` from it; it stringifies via template/coercion and gets `"[object Object]"`, which fails Foundry's PEG roll parser on the leading `"["` and silently aborts the entire activity's damage flow (no roll output, no chat message, no error chain visible to the user). v0.2.0–v0.2.2 had this bug — every fire of Genie's Wrath was killing the weapon damage roll, but the rule's gate-passing log + chat-card emission still ran, masking the real failure. **For multi-term formulas, wrap in parens** so flavor applies to the whole expression: `1d6 + 2[fire]` flavors only `2`; `(1d6 + 2)[fire]` flavors the sum. v0.2.3 in `engine/effects.js add-damage-part` does the wrap conditionally on `/[+\-*/\s]/`.
 
 ## Verification (boot log)
 
