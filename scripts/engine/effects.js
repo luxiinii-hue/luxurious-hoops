@@ -283,13 +283,29 @@ function rollHasDamageType(roll, damageType) {
   return types?.has?.(damageType) === true;
 }
 
+// Unknown effect kinds no-op by design (forward compat with newer rule
+// JSON on an older engine) — but warn once per kind so a typo'd do[]
+// entry shows up in the console instead of the effect just not happening.
+const _warnedUnknownEffects = new Set();
+
 export function applyEffect(effect, ctx) {
   if (effect?.if) {
     const matched = evaluate([effect.if], ctx);
     if (!matched) return { dispatch: [], ledger: [] };
   }
   const applier = APPLIERS[effect?.kind];
-  if (!applier) return { dispatch: [], ledger: [] };
+  if (!applier) {
+    const kind = String(effect?.kind);
+    if (!_warnedUnknownEffects.has(kind)) {
+      _warnedUnknownEffects.add(kind);
+      warn("effect.unknown-effect-kind", {
+        kind,
+        ruleId: ctx?.rule?.id,
+        hint: "no-op — check the rule JSON's do[] kinds against APPLIERS in engine/effects.js",
+      });
+    }
+    return { dispatch: [], ledger: [] };
+  }
   return applier(effect, ctx);
 }
 

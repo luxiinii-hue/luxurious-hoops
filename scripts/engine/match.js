@@ -10,6 +10,7 @@
 // Pure logic. The Foundry-coupled dispatch layer builds the context
 // object and passes it in.
 
+import { warn } from "../logger.js";
 import { isAvailable } from "./cooldowns.js";
 import {
   actorHasClassAtLevel,
@@ -106,12 +107,28 @@ function spellLevelOk(entry, ctx) {
   return true;
 }
 
+// Unknown matcher kinds conservative-reject so a stale rule never fires
+// accidentally — but silently, which reads as "rule mysteriously never
+// matches". Warn once per unknown key so the console trail names the
+// typo instead of the user staring at matched:false forever.
+const _warnedUnknownMatchers = new Set();
+
 export function evaluate(matchList, ctx) {
   if (!Array.isArray(matchList)) return false;
   for (const entry of matchList) {
     const key = `${entry.type}:${entry.kind}`;
     const matcher = MATCHERS[key];
-    if (!matcher) return false;
+    if (!matcher) {
+      if (!_warnedUnknownMatchers.has(key)) {
+        _warnedUnknownMatchers.add(key);
+        warn("match.unknown-matcher-kind", {
+          key,
+          ruleId: ctx?.rule?.id,
+          hint: "conservative-reject — this entry can never pass; fix the rule JSON or register the matcher",
+        });
+      }
+      return false;
+    }
     if (!matcher(entry, ctx)) return false;
   }
   return true;

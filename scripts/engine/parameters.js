@@ -15,6 +15,7 @@
 // Pure logic, no Foundry coupling. Unit-testable.
 
 import { classLevels } from "./actor-lookups.js";
+import { warn } from "../logger.js";
 
 export function getActorValue(actor, dottedPath) {
   if (!actor || typeof dottedPath !== "string") return undefined;
@@ -53,14 +54,30 @@ const CALCS = {
   },
 };
 
+// Unresolved {calc:...} tokens are left in the formula verbatim — which
+// then FAILS Foundry's roll parser downstream with an error that never
+// mentions this module. Warn once per token so the console trail
+// attributes the broken formula to its source.
+const _warnedCalcTokens = new Set();
+
 export function substituteCalc(input, actor) {
   if (typeof input !== "string") return input;
   return input.replace(/\{calc:([\w-]+)((?::[\w-]+)*)\}/g, (match, name, argStr) => {
     const handler = CALCS[name];
-    if (!handler) return match;  // unknown calc left intact, like @paths
     const args = argStr ? argStr.slice(1).split(":") : [];
-    const result = handler(args, actor);
-    return result !== null && result !== undefined ? String(result) : match;
+    const result = handler ? handler(args, actor) : null;
+    if (result === null || result === undefined) {
+      if (!_warnedCalcTokens.has(match)) {
+        _warnedCalcTokens.add(match);
+        warn("parameters.calc-unresolved", {
+          token: match,
+          reason: handler ? "malformed args" : "unknown calc name",
+          hint: "token left in the formula verbatim — a roll containing it will fail to parse",
+        });
+      }
+      return match;
+    }
+    return String(result);
   });
 }
 
