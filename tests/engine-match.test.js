@@ -250,3 +250,87 @@ test("evaluate: weaponOnly still rejects spell attack", () => {
     false
   );
 });
+
+// ---- v0.3 matchers ------------------------------------------------------
+
+const multiclassChampion = {
+  items: [
+    { type: "class", name: "Fighter", system: { identifier: "fighter", levels: 15 } },
+    { type: "class", name: "Rogue", system: { identifier: "rogue", levels: 2 } },
+    { type: "subclass", name: "Champion", system: { identifier: "champion", classIdentifier: "fighter" } },
+  ],
+};
+
+test("actor-has-subclass: presence, class narrowing, and class-level gate", () => {
+  const entry = { type: "condition", kind: "actor-has-subclass", subclass: "champion" };
+  assert.equal(evaluate([entry], { actor: multiclassChampion }), true);
+  assert.equal(evaluate([{ ...entry, class: "fighter", level: 15 }], { actor: multiclassChampion }), true);
+  assert.equal(evaluate([{ ...entry, class: "fighter", level: 16 }], { actor: multiclassChampion }), false);
+  assert.equal(evaluate([{ ...entry, class: "rogue" }], { actor: multiclassChampion }), false);
+  assert.equal(evaluate([{ ...entry, subclass: "battle-master" }], { actor: multiclassChampion }), false);
+  assert.equal(evaluate([entry], { actor: undefined }), false);
+});
+
+test("weapon-ranged: matches simpleR/martialR weapons only", () => {
+  const entry = { type: "condition", kind: "weapon-ranged" };
+  const bow = { type: "weapon", system: { type: { value: "martialR" } } };
+  const sword = { type: "weapon", system: { type: { value: "martialM" } } };
+  assert.equal(evaluate([entry], { weapon: bow }), true);
+  assert.equal(evaluate([entry], { weapon: sword }), false);
+  assert.equal(evaluate([entry], { weapon: null }), false);
+});
+
+test("wearing-heavy-armor: reads defender's equipped armor", () => {
+  const entry = { type: "condition", kind: "wearing-heavy-armor" };
+  const tank = {
+    system: { attributes: { ac: { equippedArmor: { system: { type: { value: "heavy" } } } } } },
+  };
+  assert.equal(evaluate([entry], { actor: tank }), true);
+  assert.equal(evaluate([entry], { actor: {} }), false);
+});
+
+test("item-name-includes: case-insensitive substring with {param} substitution", () => {
+  const entry = { type: "condition", kind: "item-name-includes", value: "{cantrip}" };
+  const ctx = (itemName, cantrip) => ({
+    activity: { item: { name: itemName } },
+    subscription: { parameters: { cantrip } },
+  });
+  assert.equal(evaluate([entry], ctx("Eldritch Blast", "eldritch blast")), true);
+  assert.equal(evaluate([entry], ctx("Eldritch Blast", "Eldritch")), true);
+  assert.equal(evaluate([entry], ctx("Fire Bolt", "eldritch blast")), false);
+  // Unresolved param or empty value conservative-rejects.
+  assert.equal(evaluate([entry], { activity: { item: { name: "Eldritch Blast" } }, subscription: { parameters: {} } }), false);
+  assert.equal(evaluate([{ ...entry, value: "" }], ctx("Eldritch Blast", "x")), false);
+});
+
+test("item-name-includes: falls back to ctx.weapon name", () => {
+  const entry = { type: "condition", kind: "item-name-includes", value: "Flame Tongue" };
+  assert.equal(evaluate([entry], { weapon: { name: "Flame Tongue Greatsword" } }), true);
+});
+
+test("any-of: OR semantics over sub-entries", () => {
+  const finesse = { type: "condition", kind: "weapon-property", property: "fin" };
+  const ranged = { type: "condition", kind: "weapon-ranged" };
+  const entry = { type: "condition", kind: "any-of", of: [finesse, ranged] };
+
+  const dagger = { type: "weapon", system: { type: { value: "simpleM" }, properties: ["fin", "lgt"] } };
+  const bow = { type: "weapon", system: { type: { value: "martialR" }, properties: ["amm"] } };
+  const maul = { type: "weapon", system: { type: { value: "martialM" }, properties: ["hvy", "two"] } };
+
+  assert.equal(evaluate([entry], { weapon: dagger }), true);
+  assert.equal(evaluate([entry], { weapon: bow }), true);
+  assert.equal(evaluate([entry], { weapon: maul }), false);
+});
+
+test("any-of: empty or missing list rejects", () => {
+  assert.equal(evaluate([{ type: "condition", kind: "any-of", of: [] }], {}), false);
+  assert.equal(evaluate([{ type: "condition", kind: "any-of" }], {}), false);
+});
+
+test("any-of: unknown sub-entry kinds conservative-reject inside the OR", () => {
+  const entry = {
+    type: "condition", kind: "any-of",
+    of: [{ type: "condition", kind: "does-not-exist" }],
+  };
+  assert.equal(evaluate([entry], {}), false);
+});

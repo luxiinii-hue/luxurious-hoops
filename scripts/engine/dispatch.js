@@ -80,6 +80,27 @@ const CONTEXT_BUILDERS = {
 
   "dnd5e.preRollDamage": (args, base) => damageCtxFromConfig(args[0], base),
 
+  // Fires on the DEFENDER before resistance/multipliers are applied —
+  // ctx.actor here is the actor TAKING damage, not the attacker.
+  // Subscriptions for defensive rules (Heavy Armor Master) live on the
+  // defender. Midi-QOL calls this path SYNCHRONOUSLY in some flows: the
+  // handler chain must not await (runRule is sync; chat cards and
+  // cooldown writes stay fire-and-forget).
+  "dnd5e.preCalculateDamage": (args, base) => {
+    const [actor, damages, options] = args;
+    return {
+      ...base,
+      actor,
+      damages,
+      options,
+      activity: null,
+      weapon: null,
+      config: null,
+      messageId: null,
+      attackResult: null,
+    };
+  },
+
   // Fires in BasicRoll.buildConfigure with BUILT-BUT-UNEVALUATED Roll
   // instances — the only point where die-manipulation (dice-floor's
   // `min` modifiers) is still visible in the posted roll. There is

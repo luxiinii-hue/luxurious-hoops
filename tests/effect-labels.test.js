@@ -112,3 +112,29 @@ test("renderLedgerListHTML: escapes HTML in damage type / source", () => {
   assert.match(html, /&lt;fire&gt;/);
   assert.match(html, /p&amp;b/);
 });
+
+test("ledgerEntryToString: attack-bonus-added", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "attack-bonus-added", formula: "2", formulaRaw: "2", source: null }),
+    "+2 to attack"
+  );
+  assert.equal(
+    ledgerEntryToString({ kind: "attack-bonus-added", formula: "4", formulaRaw: "@attributes.prof", source: "proficiency bonus" }),
+    "+4 to attack (proficiency bonus)"
+  );
+  assert.equal(
+    ledgerEntryToString({ kind: "attack-bonus-added", formula: "-2", formulaRaw: "-2", source: null }),
+    "-2 to attack"
+  );
+});
+
+test("ledgerEntryToString: damage-reduced", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "damage-reduced", amount: 3, applied: 3, damageTypes: ["bludgeoning", "piercing", "slashing"] }),
+    "−3 bludgeoning/piercing/slashing damage"
+  );
+  assert.equal(
+    ledgerEntryToString({ kind: "damage-reduced", amount: 3, applied: 2, damageTypes: [] }),
+    "−2 damage"
+  );
+});

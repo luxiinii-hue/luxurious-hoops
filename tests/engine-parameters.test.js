@@ -59,3 +59,51 @@ test("substituteAll: applies both passes", () => {
   );
   assert.equal(out, "4 + 1 fire");
 });
+
+// ---- {calc:...} substitution ------------------------------------------
+
+import { substituteCalc } from "../scripts/engine/parameters.js";
+
+const mkRogue = (levels) => ({
+  items: [{ type: "class", name: "Rogue", system: { identifier: "rogue", levels } }],
+});
+
+test("substituteCalc: half-level-dice rounds up per Sneak Attack progression", () => {
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:d6}", mkRogue(1)), "1d6");
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:d6}", mkRogue(5)), "3d6");
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:d6}", mkRogue(20)), "10d6");
+});
+
+test("substituteCalc: missing class yields 0 dice (defensive)", () => {
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:d6}", { items: [] }), "0d6");
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:d6}", undefined), "0d6");
+});
+
+test("substituteCalc: unknown calc name and malformed args left intact", () => {
+  assert.equal(substituteCalc("{calc:nope:rogue:d6}", mkRogue(5)), "{calc:nope:rogue:d6}");
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue}", mkRogue(5)), "{calc:half-level-dice:rogue}");
+  assert.equal(substituteCalc("{calc:half-level-dice:rogue:six}", mkRogue(5)), "{calc:half-level-dice:rogue:six}");
+});
+
+test("substituteCalc: non-string passthrough", () => {
+  assert.equal(substituteCalc(42, mkRogue(5)), 42);
+  assert.equal(substituteCalc(undefined, mkRogue(5)), undefined);
+});
+
+test("substituteAll: params then calc then @paths compose", () => {
+  const rogue = {
+    system: { abilities: { dex: { mod: 4 } } },
+    items: [{ type: "class", name: "Rogue", system: { identifier: "rogue", levels: 7 } }],
+  };
+  const out = substituteAll(
+    "{calc:half-level-dice:rogue:d6} + @abilities.dex.mod",
+    rogue,
+    {}
+  );
+  assert.equal(out, "4d6 + 4");
+});
+
+test("substituteAll: {param} does not collide with {calc:...} (colon excluded from param names)", () => {
+  const out = substituteAll("{calc:half-level-dice:rogue:d6}", mkRogue(3), { calc: "SHOULD-NOT-APPEAR" });
+  assert.equal(out, "2d6");
+});

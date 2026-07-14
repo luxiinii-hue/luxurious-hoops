@@ -11,6 +11,14 @@
 // object and passes it in.
 
 import { isAvailable } from "./cooldowns.js";
+import {
+  actorHasClassAtLevel,
+  findSubclassItem,
+  classLevels,
+  isRangedWeapon,
+  wearsHeavyArmor,
+} from "./actor-lookups.js";
+import { substituteParams } from "./parameters.js";
 
 const MATCHERS = {
   // Triggers — fire-on-event predicates
@@ -21,7 +29,33 @@ const MATCHERS = {
 
   // Conditions — gating predicates on actor / activity state
   "condition:actor-has-class":  (entry, ctx) => actorHasClassAtLevel(ctx.actor, entry.class, entry.level),
+  "condition:actor-has-subclass": (entry, ctx) => {
+    if (!findSubclassItem(ctx.actor, entry.subclass, entry.class)) return false;
+    if (entry.level === undefined) return true;
+    // Level gates against the owning class when given, so a Fighter 15 /
+    // Rogue 2 multiclass still qualifies for a Champion-15 feature.
+    return entry.class
+      ? classLevels(ctx.actor, entry.class) >= entry.level
+      : true;
+  },
   "condition:weapon-property":  (entry, ctx) => ctx.weapon?.system?.properties?.includes?.(entry.property) === true,
+  "condition:weapon-ranged":    (_,     ctx) => isRangedWeapon(ctx.weapon),
+  "condition:wearing-heavy-armor": (_,  ctx) => wearsHeavyArmor(ctx.actor),
+  // Case-insensitive substring match on the acting item's name; the
+  // value supports {param} substitution (Agonizing Blast's chosen
+  // cantrip). Unresolved/empty value conservative-rejects.
+  "condition:item-name-includes": (entry, ctx) => {
+    const resolved = substituteParams(entry.value, ctx.subscription?.parameters);
+    if (typeof resolved !== "string" || resolved === "" || /\{\w+\}/.test(resolved)) return false;
+    const name = ctx.activity?.item?.name ?? ctx.weapon?.name;
+    return typeof name === "string" && name.toLowerCase().includes(resolved.toLowerCase());
+  },
+  // OR-combinator — match lists are AND-only; this wraps alternatives
+  // (Sneak Attack: finesse OR ranged). Empty/missing list rejects.
+  "condition:any-of": (entry, ctx) =>
+    Array.isArray(entry.of) &&
+    entry.of.length > 0 &&
+    entry.of.some(sub => evaluate([sub], ctx)),
 
   // Gates — engine-state predicates (cooldowns etc.)
   "gate:cooldown-available":    (entry, ctx) => isAvailable(
@@ -70,17 +104,6 @@ function spellLevelOk(entry, ctx) {
   if (entry.minLevel !== undefined && lvl < entry.minLevel) return false;
   if (entry.maxLevel !== undefined && lvl > entry.maxLevel) return false;
   return true;
-}
-
-function actorHasClassAtLevel(actor, className, minLevel) {
-  if (!actor || !className) return false;
-  // dnd5e 5.x: classes are items of type "class" on the actor.
-  const classItem = actor.items?.find?.(i =>
-    i.type === "class" && i.name?.toLowerCase?.() === className.toLowerCase()
-  );
-  if (!classItem) return false;
-  if (minLevel === undefined) return true;
-  return (classItem.system?.levels ?? 0) >= minLevel;
 }
 
 export function evaluate(matchList, ctx) {

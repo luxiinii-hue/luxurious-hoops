@@ -38,7 +38,18 @@ const LEDGER_RENDERERS = {
     const base = `+${entry.formula} ${entry.type} damage`;
     return entry.source ? `${base} (${entry.source})` : base;
   },
+  "attack-bonus-added": (entry) => {
+    const sign = /^-/.test(entry.formula) ? "" : "+";
+    const base = `${sign}${entry.formula} to attack`;
+    return entry.source ? `${base} (${entry.source})` : base;
+  },
   "crit-threshold-set": (entry) => `Crit on ${entry.value}+`,
+  "damage-reduced": (entry) => {
+    const types = (entry.damageTypes ?? []).join("/");
+    return types
+      ? `−${entry.applied} ${types} damage`
+      : `−${entry.applied} damage`;
+  },
   "dice-floor-applied": (entry) => {
     const scope = [];
     if (entry.faces != null) scope.push(`d${entry.faces}s`);

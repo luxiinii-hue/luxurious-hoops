@@ -16,6 +16,7 @@
 import { cooldownKeyToLabel } from "../storage/effect-labels.js";
 import { substituteAll } from "../engine/parameters.js";
 import { isAvailable } from "../engine/cooldowns.js";
+import { actorHasClassAtLevel } from "../engine/actor-lookups.js";
 
 export function buildEffectPreview({ rule, actor, parameters, cooldownState, subscriptionId }) {
   const cooldownKey = findCooldownKey(rule);
@@ -58,12 +59,25 @@ function renderStepText(step, actor, parameters) {
     const type = substituteAll(step.type, actor, parameters);
     return `+${formula} ${type} damage`;
   }
+  if (step.kind === "add-attack-bonus") {
+    const formula = substituteAll(step.formula, actor, parameters);
+    const sign = /^-/.test(String(formula)) ? "" : "+";
+    return `${sign}${formula} to attack`;
+  }
   if (step.kind === "crit-threshold") {
     return `Crit on ${step.value}+`;
   }
   if (step.kind === "dice-floor") {
+    const scope = [];
+    if (step.faces) scope.push(`d${step.faces}s`);
+    if (step.damageType) scope.push(`${substituteAll(step.damageType, actor, parameters)} damage`);
     const base = `Min die value ${step.min}`;
-    return step.faces ? `${base} (on d${step.faces}s)` : base;
+    return scope.length ? `${base} (on ${scope.join(", ")})` : base;
+  }
+  if (step.kind === "subtract-damage") {
+    const amount = substituteAll(step.amount, actor, parameters);
+    const types = (step.damageTypes ?? []).join("/");
+    return types ? `−${amount} ${types} damage taken` : `−${amount} damage taken`;
   }
   return null;
 }
@@ -76,16 +90,6 @@ function evaluateGate(gate, actor) {
     return actorHasClassAtLevel(actor, gate.class, gate.level);
   }
   return false;
-}
-
-function actorHasClassAtLevel(actor, className, minLevel) {
-  if (!actor || !className) return false;
-  const cls = actor.items?.find?.(i =>
-    i.type === "class" && i.name?.toLowerCase?.() === className.toLowerCase()
-  );
-  if (!cls) return false;
-  if (minLevel === undefined) return true;
-  return (cls.system?.levels ?? 0) >= minLevel;
 }
 
 function renderUnmetCondition(gate) {

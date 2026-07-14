@@ -19,8 +19,10 @@
 // Ledger-entry kinds:
 //   { kind: "cooldown-consumed", key, subscriptionId }
 //   { kind: "damage-added", formula, formulaRaw, type, source }
+//   { kind: "attack-bonus-added", formula, formulaRaw, source }
 //   { kind: "crit-threshold-set", value, previous }
 //   { kind: "dice-floor-applied", min, faces, damageType, diceTouched }
+//   { kind: "damage-reduced", amount, applied, damageTypes }
 
 import { substituteAll } from "./parameters.js";
 import { evaluate } from "./match.js";
@@ -104,6 +106,90 @@ const APPLIERS = {
         type,
         source: formulaToSourceLabel(effect.formula),
       }],
+    };
+  },
+
+  "add-attack-bonus": (effect, ctx) => {
+    // Pushes a bonus part onto the ATTACK roll config (dnd5e 5.2.1
+    // preRollAttack). Unlike damage parts, attack parts carry no
+    // bracket-flavor. rolls[0].parts is UNDEFINED at preRollAttack time —
+    // _buildAttackConfig appends the standard parts later, so anything we
+    // put here survives; we must create the array ourselves.
+    const params = ctx.subscription?.parameters;
+    const formula = substituteAll(effect.formula, ctx.actor, params);
+    const roll = ctx.config?.rolls?.[0];
+    if (!roll || !formula) {
+      warn("effect.attack-bonus-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: !roll ? "no rolls[0] on attack config" : "empty formula",
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    roll.parts = [...(roll.parts ?? []), String(formula)];
+    log("effect.attack-bonus-pushed", {
+      ruleId: ctx.rule?.id,
+      pushed: String(formula),
+      partsAfter: roll.parts.length,
+    });
+    return {
+      dispatch: [],
+      ledger: [{
+        kind: "attack-bonus-added",
+        formula: String(formula),
+        formulaRaw: effect.formula,
+        source: formulaToSourceLabel(effect.formula),
+      }],
+    };
+  },
+
+  "subtract-damage": (effect, ctx) => {
+    // Runs in dnd5e.preCalculateDamage on the DEFENDER: ctx.damages is
+    // the DamageDescription[] ({value, type, properties}) before
+    // resistance/multipliers; mutating value here is the supported
+    // reduction point. `amount` is a shared budget across all matching
+    // damage entries (Heavy Armor Master reduces the attack's total
+    // B/P/S damage by PB, not PB per component).
+    //
+    // Idempotency: Midi-QOL and dnd5e can both traverse this path for a
+    // single application — tag ctx.options so a re-entry is a no-op.
+    const params = ctx.subscription?.parameters;
+    const amount = Number(substituteAll(effect.amount, ctx.actor, params));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      warn("effect.subtract-damage-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: "amount not a positive number",
+        amountRaw: effect.amount,
+        amountResolved: amount,
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    const subscriptionId = ctx.subscription?.subscriptionId;
+    if (ctx.options) {
+      const tags = (ctx.options._hoopEffects ??= {});
+      if (subscriptionId && tags[subscriptionId]) return { dispatch: [], ledger: [] };
+      if (subscriptionId) tags[subscriptionId] = true;
+    }
+    const types = Array.isArray(effect.damageTypes) ? effect.damageTypes : [];
+    let budget = amount;
+    for (const d of ctx.damages ?? []) {
+      if (budget <= 0) break;
+      if (types.length > 0 && !types.includes(d?.type)) continue;
+      if (typeof d?.value !== "number" || d.value <= 0) continue;
+      const cut = Math.min(d.value, budget);
+      d.value -= cut;
+      budget -= cut;
+    }
+    const applied = amount - budget;
+    if (applied === 0) return { dispatch: [], ledger: [] };
+    log("effect.damage-subtracted", {
+      ruleId: ctx.rule?.id,
+      amount,
+      applied,
+      damageTypes: types,
+    });
+    return {
+      dispatch: [],
+      ledger: [{ kind: "damage-reduced", amount, applied, damageTypes: types }],
     };
   },
 

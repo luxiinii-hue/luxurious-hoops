@@ -294,3 +294,110 @@ test("applyPipeline: Genie's Wrath WL5 shape adds one damage part (PB only)", ()
   assert.equal(ctx.config.rolls[0].parts[0], "3[fire]");
   assert.equal(out.ledger.filter(l => l.kind === "damage-added").length, 1);
 });
+
+// ---- v0.3 appliers ------------------------------------------------------
+
+test("add-attack-bonus: creates parts array (undefined at preRollAttack) and pushes formula", () => {
+  // dnd5e 5.2.1: attack config rolls[0] has options but NO parts until
+  // _buildAttackConfig runs after the pre-hook.
+  const ctx = mkCtx({ config: { rolls: [{ options: { criticalSuccess: 20 } }] } });
+  const out = applyEffect({ kind: "add-attack-bonus", formula: "2" }, ctx);
+  assert.deepEqual(ctx.config.rolls[0].parts, ["2"]);
+  assert.equal(out.ledger.length, 1);
+  assert.deepEqual(out.ledger[0], {
+    kind: "attack-bonus-added", formula: "2", formulaRaw: "2", source: null,
+  });
+});
+
+test("add-attack-bonus: appends to existing parts, resolves @paths", () => {
+  const ctx = mkCtx({ config: { rolls: [{ parts: ["1d4"] }] } });
+  const out = applyEffect({ kind: "add-attack-bonus", formula: "@attributes.prof" }, ctx);
+  assert.deepEqual(ctx.config.rolls[0].parts, ["1d4", "4"]);
+  assert.equal(out.ledger[0].source, "proficiency bonus");
+});
+
+test("add-attack-bonus: no rolls[0] or empty formula -> no-op", () => {
+  const out1 = applyEffect({ kind: "add-attack-bonus", formula: "2" }, mkCtx({ config: {} }));
+  assert.deepEqual(out1, { dispatch: [], ledger: [] });
+  const out2 = applyEffect({ kind: "add-attack-bonus", formula: "" }, mkCtx());
+  assert.deepEqual(out2, { dispatch: [], ledger: [] });
+});
+
+const mkDamageCtx = (damages, overrides = {}) => mkCtx({
+  actor: { system: { attributes: { prof: 3 } } },
+  damages,
+  options: {},
+  config: undefined,
+  ...overrides,
+});
+
+test("subtract-damage: shared budget across matching types, floors at 0", () => {
+  const damages = [
+    { value: 2, type: "bludgeoning" },
+    { value: 10, type: "fire" },
+    { value: 4, type: "slashing" },
+  ];
+  const ctx = mkDamageCtx(damages);
+  const out = applyEffect({
+    kind: "subtract-damage",
+    amount: "@attributes.prof",
+    damageTypes: ["bludgeoning", "piercing", "slashing"],
+  }, ctx);
+  // Budget 3: 2 off the bludgeoning (floored to 0), 1 off the slashing.
+  assert.equal(damages[0].value, 0);
+  assert.equal(damages[1].value, 10);   // fire untouched
+  assert.equal(damages[2].value, 3);
+  assert.deepEqual(out.ledger, [{
+    kind: "damage-reduced", amount: 3, applied: 3,
+    damageTypes: ["bludgeoning", "piercing", "slashing"],
+  }]);
+});
+
+test("subtract-damage: applied can be less than amount when damage runs out", () => {
+  const damages = [{ value: 1, type: "slashing" }];
+  const ctx = mkDamageCtx(damages);
+  const out = applyEffect({
+    kind: "subtract-damage", amount: "5", damageTypes: ["slashing"],
+  }, ctx);
+  assert.equal(damages[0].value, 0);
+  assert.equal(out.ledger[0].applied, 1);
+});
+
+test("subtract-damage: no matching types -> no ledger, damages untouched", () => {
+  const damages = [{ value: 8, type: "fire" }];
+  const ctx = mkDamageCtx(damages);
+  const out = applyEffect({
+    kind: "subtract-damage", amount: "3", damageTypes: ["slashing"],
+  }, ctx);
+  assert.equal(damages[0].value, 8);
+  assert.deepEqual(out.ledger, []);
+});
+
+test("subtract-damage: NaN / non-positive amount -> no-op", () => {
+  const damages = [{ value: 8, type: "slashing" }];
+  const out1 = applyEffect(
+    { kind: "subtract-damage", amount: "@nope.missing", damageTypes: ["slashing"] },
+    mkDamageCtx(damages)
+  );
+  assert.deepEqual(out1, { dispatch: [], ledger: [] });
+  const out2 = applyEffect(
+    { kind: "subtract-damage", amount: "0", damageTypes: ["slashing"] },
+    mkDamageCtx(damages)
+  );
+  assert.deepEqual(out2, { dispatch: [], ledger: [] });
+  assert.equal(damages[0].value, 8);
+});
+
+test("subtract-damage: idempotency tag on options blocks re-entry per subscription", () => {
+  const damages = [{ value: 10, type: "slashing" }];
+  const options = {};
+  const ctx = mkDamageCtx(damages, { options });
+  const effect = { kind: "subtract-damage", amount: "3", damageTypes: ["slashing"] };
+  applyEffect(effect, ctx);
+  assert.equal(damages[0].value, 7);
+  // Same subscription re-traverses the path (Midi + dnd5e double-call).
+  const out2 = applyEffect(effect, mkDamageCtx(damages, { options }));
+  assert.deepEqual(out2, { dispatch: [], ledger: [] });
+  assert.equal(damages[0].value, 7);
+  assert.deepEqual(options._hoopEffects, { "sub-1": true });
+});
