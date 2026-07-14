@@ -22,11 +22,15 @@ for (const file of ruleFiles) {
   });
 }
 
-test("rule schema: phase-1 rule set is present", () => {
+test("rule schema: built-in rule set is present", () => {
   const ids = ruleFiles.map(f => f.replace(/\.json$/, "")).sort();
-  const required = ["genies-wrath", "great-weapon-fighting", "improved-critical"];
+  const required = [
+    "genies-wrath", "great-weapon-fighting", "improved-critical",
+    "superior-critical", "sneak-attack", "archery-fighting-style",
+    "agonizing-blast", "heavy-armor-master", "elemental-adept",
+  ];
   for (const r of required) {
-    assert.ok(ids.includes(r), `missing phase-1 rule: ${r}`);
+    assert.ok(ids.includes(r), `missing built-in rule: ${r}`);
   }
 });
 

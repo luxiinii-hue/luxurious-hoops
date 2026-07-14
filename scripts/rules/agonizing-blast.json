@@ -1,0 +1,24 @@
+{
+  "id": "agonizing-blast",
+  "schemaVersion": 1,
+  "name": "Agonizing Blast",
+  "description": "Eldritch Invocation (Level 2+ Warlock). Choose one of your known Warlock cantrips that deals damage; add your Charisma modifier to that spell's damage rolls. Repeatable in 2024 — subscribe once per chosen cantrip. The bonus inherits the spell's damage type.",
+  "displayName": "Agonizing Blast ({cantrip})",
+  "source": { "type": "class-feature", "citation": "PHB 2024 Warlock — Eldritch Invocation, Agonizing Blast" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [
+    { "name": "cantrip", "type": "text", "required": true }
+  ],
+  "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "spell-cast", "maxLevel": 0 },
+    { "type": "condition", "kind": "item-name-includes", "value": "{cantrip}" },
+    { "type": "condition", "kind": "actor-has-class", "class": "warlock", "level": 2 }
+  ],
+  "do": [
+    { "kind": "add-damage-part", "formula": "@abilities.cha.mod" }
+  ]
+}

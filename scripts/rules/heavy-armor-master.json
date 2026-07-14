@@ -1,0 +1,20 @@
+{
+  "id": "heavy-armor-master",
+  "schemaVersion": 1,
+  "name": "Heavy Armor Master",
+  "description": "While you're wearing Heavy armor, bludgeoning, piercing, and slashing damage you take is reduced by your Proficiency Bonus (2024 wording; the 2014 flat 3 no longer applies). Subscribe this on the DEFENDER. CAVEATS: (1) the engine can't yet distinguish attack damage from other B/P/S sources, so the reduction applies to all B/P/S damage; (2) if the actor also has the SRD feat item with a damage-modification Active Effect, the reduction applies twice — remove one.",
+  "displayName": "Heavy Armor Master",
+  "source": { "type": "feat", "citation": "PHB 2024 feat — Heavy Armor Master (L4+, Heavy Armor Training)" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preCalculateDamage", "phase": "pre" },
+  "match": [
+    { "type": "condition", "kind": "wearing-heavy-armor" }
+  ],
+  "do": [
+    { "kind": "subtract-damage", "amount": "@attributes.prof", "damageTypes": ["bludgeoning", "piercing", "slashing"] }
+  ]
+}

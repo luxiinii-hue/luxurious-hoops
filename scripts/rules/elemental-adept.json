@@ -1,0 +1,27 @@
+{
+  "id": "elemental-adept",
+  "schemaVersion": 1,
+  "name": "Elemental Adept",
+  "description": "When you roll damage for a spell you cast that deals damage of the chosen type, treat any 1 on a damage die as a 2 (2024 wording). The other half of the feat — spells ignoring resistance to the chosen type — is not yet implemented (planned for v0.4). Repeatable — subscribe once per chosen element.",
+  "displayName": "Elemental Adept ({element})",
+  "source": { "type": "feat", "citation": "PHB 2024 feat — Elemental Adept (L4+, Spellcasting)" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [
+    {
+      "name": "element",
+      "type": "enum",
+      "choices": ["acid", "cold", "fire", "lightning", "thunder"],
+      "required": true
+    }
+  ],
+  "on": { "hook": "dnd5e.postDamageRollConfiguration", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "spell-cast" }
+  ],
+  "do": [
+    { "kind": "dice-floor", "min": 2, "damageType": "{element}" }
+  ]
+}

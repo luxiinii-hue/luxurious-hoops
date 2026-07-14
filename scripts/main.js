@@ -10,14 +10,21 @@ import { loadBuiltInFromDisk, merge } from "./engine/rule-loader.js";
 import { installDispatch } from "./engine/dispatch.js";
 import { OverviewApp } from "./ui/overview-app.js";
 
-// Phase 1 built-in rule IDs. Each ID must have a matching JSON file at
+// Built-in rule IDs. Each ID must have a matching JSON file at
 // modules/hoop-effects/scripts/rules/<id>.json. Graze + Overchannel
-// land in slice 5 alongside their Midi / socket-coupled effect
-// primitives.
+// land in v0.5 alongside their Midi / socket-coupled effect primitives.
 const BUILT_IN_RULE_IDS = [
+  // v0.2 (phase 1)
   "improved-critical",
   "genies-wrath",
   "great-weapon-fighting",
+  // v0.3 tier-1 set (2024 rules text)
+  "superior-critical",
+  "sneak-attack",
+  "archery-fighting-style",
+  "agonizing-blast",
+  "heavy-armor-master",
+  "elemental-adept",
 ];
 
 logRaw("module load", { time: Date.now() });

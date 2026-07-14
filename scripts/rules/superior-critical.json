@@ -1,0 +1,21 @@
+{
+  "id": "superior-critical",
+  "schemaVersion": 1,
+  "name": "Superior Critical",
+  "description": "Your attack rolls with weapons and Unarmed Strikes can score a critical hit on a roll of 18-20. Composes with Improved Critical: the engine keeps the lowest subscribed threshold.",
+  "displayName": "Superior Critical",
+  "source": { "type": "subclass-feature", "citation": "PHB 2024 Fighter — Champion L15" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "weapon-attack-roll" },
+    { "type": "condition", "kind": "actor-has-subclass", "subclass": "champion", "class": "fighter", "level": 15 }
+  ],
+  "do": [
+    { "kind": "crit-threshold", "value": 18 }
+  ]
+}

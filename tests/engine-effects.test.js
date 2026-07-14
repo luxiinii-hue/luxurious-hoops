@@ -401,3 +401,39 @@ test("subtract-damage: idempotency tag on options blocks re-entry per subscripti
   assert.equal(damages[0].value, 7);
   assert.deepEqual(options._hoopEffects, { "sub-1": true });
 });
+
+// ---- v0.3 rule pipeline shapes ------------------------------------------
+
+test("applyPipeline: Sneak Attack shape pushes untyped scaled dice + consumes cooldown", () => {
+  const ctx = mkCtx({
+    actor: {
+      system: { attributes: { prof: 3 } },
+      items: [{ type: "class", name: "Rogue", system: { identifier: "rogue", levels: 5 } }],
+    },
+  });
+  const out = applyPipeline(
+    [
+      { kind: "consume-cooldown", key: "once-per-turn" },
+      { kind: "add-damage-part", formula: "{calc:half-level-dice:rogue:d6}" },
+    ],
+    ctx
+  );
+  // Untyped part — inherits the weapon roll's damage type, per RAW.
+  assert.deepEqual(ctx.config.rolls[0].parts, ["3d6"]);
+  assert.equal(out.dispatch[0].kind, "set-cooldown");
+  assert.equal(out.ledger.filter(l => l.kind === "damage-added").length, 1);
+});
+
+test("applyEffect: Elemental Adept shape floors only the chosen element's rolls", () => {
+  const ctx = mkCtx({
+    subscription: { subscriptionId: "sub-ea", parameters: { element: "fire" } },
+    rolls: [
+      { options: { type: "fire" }, terms: [mkDie(10)] },
+      { options: { type: "cold" }, terms: [mkDie(10)] },
+    ],
+  });
+  const out = applyEffect({ kind: "dice-floor", min: 2, damageType: "{element}" }, ctx);
+  assert.deepEqual(ctx.rolls[0].terms[0].modifiers, ["min2"]);
+  assert.deepEqual(ctx.rolls[1].terms[0].modifiers, []);
+  assert.equal(out.ledger[0].damageType, "fire");
+});

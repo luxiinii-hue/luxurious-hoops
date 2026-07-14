@@ -1,0 +1,27 @@
+{
+  "id": "sneak-attack",
+  "schemaVersion": 1,
+  "name": "Sneak Attack",
+  "description": "Once per turn, when you hit with a Finesse or Ranged weapon, deal an extra 1d6 damage per 2 Rogue levels (rounded up). The damage matches the weapon's type. NOTE: the advantage / ally-within-5-feet requirement is not yet auto-detected — the engine fires on every eligible hit; toggle the subscription off when the condition doesn't apply.",
+  "displayName": "Sneak Attack",
+  "source": { "type": "class-feature", "citation": "PHB 2024 Rogue L1" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "attack-hit", "weaponOnly": true },
+    { "type": "condition", "kind": "any-of", "of": [
+      { "type": "condition", "kind": "weapon-property", "property": "fin" },
+      { "type": "condition", "kind": "weapon-ranged" }
+    ] },
+    { "type": "condition", "kind": "actor-has-class", "class": "rogue", "level": 1 },
+    { "type": "gate", "kind": "cooldown-available", "key": "once-per-turn" }
+  ],
+  "do": [
+    { "kind": "consume-cooldown", "key": "once-per-turn" },
+    { "kind": "add-damage-part", "formula": "{calc:half-level-dice:rogue:d6}" }
+  ]
+}
