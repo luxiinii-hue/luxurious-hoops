@@ -34,6 +34,13 @@
     "Fired": {
       "CardHeading": "Hoop Effects · {rule}",
       "UnknownActor": "an actor"
+    },
+    "SheetTab": {
+      "Label": "Hoop Effects",
+      "Manage": "Manage"
+    },
+    "Tracker": {
+      "Tooltip": "Hoop Effects — click to manage"
     }
   }
 }

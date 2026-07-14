@@ -9,6 +9,8 @@ import { log, logRaw, warn } from "./logger.js";
 import { loadBuiltInFromDisk, merge } from "./engine/rule-loader.js";
 import { installDispatch } from "./engine/dispatch.js";
 import { OverviewApp } from "./ui/overview-app.js";
+import { installSheetTab } from "./ui/sheet-tab.js";
+import { installCombatTrackerBadges } from "./ui/combat-tracker-badges.js";
 
 // Built-in rule IDs. Each ID must have a matching JSON file at
 // modules/hoop-effects/scripts/rules/<id>.json. Graze + Overchannel
@@ -96,17 +98,23 @@ Hooks.on("getSceneControlButtons", controls => {
   }
 });
 
-function openOverview() {
-  // Re-focus an open overview rather than opening a duplicate.
+// Exported so sheet-tab.js / combat-tracker-badges.js "Manage" actions
+// can pre-scope the overview to a specific actor. Re-focuses (and
+// re-scopes) an already-open instance rather than opening a duplicate.
+export function openOverview(actorId) {
   const existing = foundry.applications?.instances
     ? Array.from(foundry.applications.instances.values())
         .find(a => a.constructor?.name === "OverviewApp")
     : null;
   if (existing) {
+    if (actorId) {
+      existing.setSelectedActor(actorId);
+      existing.render({ force: true });
+    }
     existing.bringToFront?.();
     return;
   }
-  new OverviewApp().render({ force: true });
+  new OverviewApp({ actorId }).render({ force: true });
 }
 
 Hooks.once("ready", async () => {
@@ -130,5 +138,24 @@ Hooks.once("ready", async () => {
     installDispatch(library);
   } catch (e) {
     warn("ready: engine install failed", e);
+  }
+
+  // Sheet-tab / combat-tracker injectors actually register their
+  // Hooks.on at import time (module scope, bottom of each file) so an
+  // actor-sheet/tracker render firing before `ready` isn't missed; each
+  // one internally guards on getLibrary() being non-empty before doing
+  // any real work. The calls here are a defensive, idempotent no-op
+  // (see the `_installed` guard in each module) — kept so a future
+  // version can add explicit init-order control without touching the
+  // import-time side effect.
+  try {
+    installSheetTab();
+  } catch (e) {
+    warn("ready: sheet-tab install failed", e);
+  }
+  try {
+    installCombatTrackerBadges();
+  } catch (e) {
+    warn("ready: combat-tracker-badges install failed", e);
   }
 });

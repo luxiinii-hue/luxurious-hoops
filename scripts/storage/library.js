@@ -5,7 +5,7 @@
 // dispatch import is one-way.
 
 import { getLibrary as getDispatchLibrary } from "../engine/dispatch.js";
-import { substituteParams } from "../engine/parameters.js";
+import { renderRuleDisplayName } from "./effect-labels.js";
 
 export function getRule(ruleId) {
   return getDispatchLibrary()[ruleId];
@@ -24,7 +24,5 @@ export function getSubscribableRules() {
 // Render the rule's displayName template with a subscription's
 // parameters substituted in. Falls back to bare name if no template.
 export function renderDisplayName(rule, parameters) {
-  if (!rule) return "(unknown rule)";
-  if (rule.displayName) return substituteParams(rule.displayName, parameters);
-  return rule.name ?? rule.id;
+  return renderRuleDisplayName(rule, parameters);
 }

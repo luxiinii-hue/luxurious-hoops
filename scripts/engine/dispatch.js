@@ -26,7 +26,7 @@ import {
   consume as consumeCooldown,
 } from "./cooldowns.js";
 import { MODULE_ID } from "../settings.js";
-import { renderLedgerListHTML } from "../storage/effect-labels.js";
+import { renderLedgerListHTML, renderRuleDisplayName } from "../storage/effect-labels.js";
 
 let _library = {};
 let _hookIndex = {};
@@ -498,7 +498,7 @@ async function postFiredCard(rule, subscription, actor, ledger) {
   const html = renderLedgerListHTML(ledger);
   if (!html) return;  // all-suppressed ledger -> no card (e.g. cooldown-only rules)
 
-  const displayName = renderDisplayNameLocal(rule, subscription?.parameters);
+  const displayName = renderRuleDisplayName(rule, subscription?.parameters);
   const heading = game.i18n?.format
     ? game.i18n.format("HOOP_EFFECTS.Fired.CardHeading", { rule: displayName })
     : `Hoop Effects · ${displayName}`;
@@ -530,18 +530,6 @@ async function postFiredCard(rule, subscription, actor, ledger) {
   } catch (e) {
     warn("postFiredCard", e);
   }
-}
-
-// Minimal local copy of renderDisplayName from storage/library.js — kept
-// here to avoid a circular import (storage/library.js imports from this
-// module). The template substitution is identical.
-function renderDisplayNameLocal(rule, parameters) {
-  if (!rule) return "(unknown rule)";
-  const template = rule.displayName ?? rule.name ?? rule.id;
-  if (typeof template !== "string") return String(template ?? rule.id);
-  return template.replace(/\{(\w+)\}/g, (_, key) => {
-    return parameters?.[key] !== undefined ? String(parameters[key]) : `{${key}}`;
-  });
 }
 
 // ---- Inspection / test hooks ------------------------------------------

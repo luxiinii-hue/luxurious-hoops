@@ -59,6 +59,26 @@ export class OverviewApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _selectedActorId = null;
 
+  // Pre-scoping: `new OverviewApp({ actorId })` seeds the selected actor
+  // before first render. `actorId` is our own custom key, not part of
+  // ApplicationV2's DEFAULT_OPTIONS schema — strip it before calling
+  // super() so it doesn't get merged into `this.options` and leak into
+  // anything that iterates/serializes options later (position saves,
+  // etc.).
+  constructor(options = {}) {
+    const { actorId, ...appOptions } = options;
+    super(appOptions);
+    if (actorId) this._selectedActorId = actorId;
+  }
+
+  // Public: re-scope an already-open instance to a different actor
+  // (used by main.js's openOverview() reuse path, and by the sheet-tab /
+  // combat-tracker "Manage" actions when an OverviewApp is already open).
+  setSelectedActor(actorId) {
+    if (!actorId) return;
+    this._selectedActorId = actorId;
+  }
+
   async _prepareContext() {
     const isGM = game.user.isGM;
 

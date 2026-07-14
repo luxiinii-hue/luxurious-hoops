@@ -5,6 +5,18 @@
 //
 // Single source of truth — both surfaces render through the same helpers.
 
+import { substituteParams } from "../engine/parameters.js";
+
+// Render a rule's displayName template with subscription parameters
+// substituted ("Genie's Wrath ({element})" → "Genie's Wrath (fire)").
+// Single source of truth — storage/library.js and engine/dispatch.js
+// both delegate here.
+export function renderRuleDisplayName(rule, parameters) {
+  if (!rule) return "(unknown rule)";
+  if (rule.displayName) return substituteParams(rule.displayName, parameters);
+  return rule.name ?? rule.id;
+}
+
 const COOLDOWN_LABELS = {
   "once-per-turn":        "Once/turn",
   "once-per-round":       "Once/round",

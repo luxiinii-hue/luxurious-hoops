@@ -279,3 +279,149 @@
 .hoop-effects-fired-card .hoop-ledger li {
   margin: 0.15em 0;
 }
+
+/* ---- Status dots (shared by sheet tab + combat tracker) ---- */
+
+.hoop-dot {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: var(--color-text-dark-6, #888);
+  flex: 0 0 auto;
+}
+
+.hoop-dot.ready {
+  background: #3fa34d;
+}
+
+.hoop-dot.cooldown {
+  background: #c97a30;
+}
+
+.hoop-dot.disabled {
+  background: #777;
+  opacity: 0.6;
+}
+
+/* ---- Character-sheet tab (P6) ---- */
+
+.hoop-sheet-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 0.6em;
+}
+
+.hoop-sheet-tab .hoop-empty {
+  opacity: 0.7;
+  font-style: italic;
+}
+
+.hoop-sheet-tab .hoop-subscriptions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.hoop-sheet-tab .hoop-subscription {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  padding: 0.4em 0.6em;
+  border: 1px solid var(--color-border-light, #888);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.hoop-sheet-tab .hoop-subscription.disabled {
+  opacity: 0.55;
+}
+
+.hoop-sheet-tab .hoop-name {
+  font-weight: bold;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hoop-sheet-tab .hoop-cooldown-tag {
+  font-size: 0.78em;
+  opacity: 0.75;
+  border: 1px solid var(--color-border-light, #888);
+  border-radius: 999px;
+  padding: 0 0.5em;
+}
+
+.hoop-sheet-tab .hoop-cooldown-tag.spent {
+  color: var(--color-text-warning, #c97a30);
+  border-color: var(--color-text-warning, #c97a30);
+}
+
+.hoop-sheet-tab .hoop-preview {
+  flex: 1 1 100%;
+  list-style: disc inside;
+  margin: 0.2em 0 0 0;
+  padding: 0;
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
+.hoop-sheet-tab .hoop-preview .inactive {
+  opacity: 0.5;
+  font-style: italic;
+}
+
+/* `<span role="button">` toggle — real <button> is forced to ~26px
+ * min-height by Foundry's .window-content rule, which looks wrong at
+ * this compact scale. */
+.hoop-sheet-tab .hoop-toggle,
+.hoop-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.4em;
+  padding: 0.1em 0.5em;
+  font-size: 0.78em;
+  border: 1px solid var(--color-border-light, #888);
+  border-radius: 3px;
+  cursor: pointer;
+  user-select: none;
+  flex: 0 0 auto;
+}
+
+.hoop-sheet-tab .hoop-toggle:hover,
+.hoop-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hoop-sheet-tab .hoop-manage {
+  align-self: flex-start;
+  font-size: 0.85em;
+  padding: 0.25em 0.7em !important;
+  height: auto !important;
+  line-height: 1.3;
+}
+
+/* ---- Combat-tracker badge strip (P5) ---- */
+
+.hoop-tracker-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  margin-left: 0.4em;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.hoop-tracker-dot {
+  cursor: pointer;
+}
+
+.hoop-tracker-dot:focus-visible {
+  outline: 1px solid var(--color-border-highlight, #ff9829);
+  outline-offset: 1px;
+}
