@@ -30,19 +30,21 @@ scripts/                                     (module root in this repo)
 │   ├── parameters.js                          pure: @path / {name} / {calc:...} substitution
 │   ├── actor-lookups.js                       pure: class / subclass / ranged-weapon / heavy-armor lookups
 │   ├── cooldowns.js                           pure: state machine + periodToKeys + keysForCombatAdvance
-│   ├── match.js                               AND-list evaluator + MATCHERS registry (incl. any-of OR-combinator)
-│   ├── effects.js                             effect pipeline + APPLIERS registry; emits side-effect descriptors
-│   ├── rule-loader.js                         validate / merge / indexByHook / disk fetch
-│   └── dispatch.js                            Foundry-coupled: hook handlers + per-hook CONTEXT_BUILDERS + reset listeners
-├── rules/                                   9 built-in rules (see Current state); filename == rule id
+│   ├── marks.js                               pure: attacker-side target-mark store — snapshot liveness, reducers, matchingLiveMarks
+│   ├── match.js                               AND-list evaluator + MATCHERS registry (incl. any-of OR-combinator, target matchers)
+│   ├── effects.js                             effect pipeline + APPLIERS registry; emits side-effect descriptors; bypass-marker helpers
+│   ├── rule-loader.js                         validate (single- or multi-part) / ruleParts accessor / merge / indexByHook / disk fetch
+│   └── dispatch.js                            Foundry-coupled: hook handlers + CONTEXT_BUILDERS + reset listeners + serialized flag queue + ambient bypass handler
+├── rules/                                   14 built-in rules (see Current state); filename == rule id
 ├── storage/
 │   ├── effect-labels.js                       pure: ledger renderers, cooldown labels, renderRuleDisplayName
 │   ├── library.js                             wraps dispatch.getLibrary() + renderDisplayName
 │   └── subscriptions.js                       CRUD on flag arrays; pure buildNewSubscription for tests
 ├── ui/
-│   ├── overview-app.js                        ApplicationV2; same dialog GM (with library panel) / player (no library)
+│   ├── overview-app.js                        ApplicationV2; same dialog GM (with library browser panel) / player (no library)
 │   ├── subscribe-app.js                       parameter-selection sub-dialog
-│   ├── effect-preview.js                      pure: rule → preview lines for subscription rows
+│   ├── library-view.js                        pure: P8 browser view-model — derived grouping, party eligibility, text filter
+│   ├── effect-preview.js                      pure: rule → preview lines for subscription rows (aggregates parts)
 │   ├── subscription-status.js                 pure: status rows + renderTabHTML shared by P5/P6 surfaces
 │   ├── sheet-tab.js                           P6: injected character-sheet tab (renderCharacterActorSheet)
 │   └── combat-tracker-badges.js               P5: per-combatant cooldown dots (renderCombatTracker)
@@ -91,9 +93,13 @@ scripts/                                     (module root in this repo)
 
 **`mutex` and `targetScope` were deliberately removed in v0.3** — they were phantom fields with zero enforcement code. `tests/rule-schema.test.js` rejects their reintroduction; delete that test when a slice implements real semantics (roadmap §5.1/§5.4).
 
-Matcher kinds (`engine/match.js`): triggers `attack-hit` / `attack-miss` / `weapon-attack-roll` / `spell-cast{minLevel,maxLevel}`; conditions `actor-has-class{class,level}` / `actor-has-subclass{subclass,class?,level?}` / `weapon-property{property}` / `weapon-ranged` / `wearing-heavy-armor` / `item-name-includes{value}` (param-substituted, case-insensitive substring) / `any-of{of:[...]}` (OR-combinator — match lists are AND-only); gate `cooldown-available{key}`.
+**Multi-part rules (v0.4).** A rule may replace top-level `on`/`match`/`do` with `parts: [{on, match, do}, ...]` — exactly one of the two shapes (validator enforces). Parts let ONE subscription span multiple hooks while sharing `parameters`, cooldown state, and the mark store. Hexblade's Curse: part 0 applies the curse on feat use (`dnd5e.postUseActivity`), part 1 lowers the crit threshold at attack time, part 2 adds +PB at damage time. Access parts ONLY through `ruleParts(rule)` in `engine/rule-loader.js` — it views a legacy rule as a one-element parts list WITHOUT mutating the rule object (world-setting rules must never be rewritten in memory). `indexByHook` maps `hook → [{ruleId, partIndex}]`. `effect-preview.js findCooldownKey` scans ALL parts (a gate can live on any part — miss that and the sheet-tab/tracker badges stop showing cooldown state).
 
-Effect kinds (`engine/effects.js`): `consume-cooldown{key}` · `add-damage-part{formula,type?}` (bracket-flavor strings) · `add-attack-bonus{formula}` (attack config parts, no flavor) · `crit-threshold{value}` (min semantics, writes `rolls[0].options.criticalSuccess`) · `dice-floor{min,faces?,damageType?}` (injects `min` dice modifiers pre-evaluation) · `subtract-damage{amount,damageTypes}` (defender-side, shared budget, idempotency-tagged on `options._hoopEffects`).
+**`source.group` (optional)**: explicit library-browser group override for rules whose class identity isn't machine-derivable (legacy Hexblade's Curse, Improved Critical). Otherwise `ui/library-view.js deriveGroup` walks match entries AND `do[].if` gates for `actor-has-class`/`actor-has-subclass`, then falls back to a `source.type` bucket map.
+
+Matcher kinds (`engine/match.js`): triggers `attack-hit` / `attack-miss` / `weapon-attack-roll` / `spell-cast{minLevel,maxLevel}`; conditions `actor-has-class{class,level}` / `actor-has-subclass{subclass,class?,level?}` / `weapon-property{property}` / `weapon-ranged` / `wearing-heavy-armor` / `item-name-includes{value}` (param-substituted, case-insensitive substring) / `any-of{of:[...]}` (OR-combinator — match lists are AND-only) / `target-has-status{status}` / `self-has-mark-on-target{key}` / `target-missing-hp` / `weapon-has-mastery{mastery}` (target matchers use "at least one CURRENT target matches" against `ctx.targets`; reject on none — per-target fan-out is roadmap B9); gate `cooldown-available{key}`.
+
+Effect kinds (`engine/effects.js`): `consume-cooldown{key}` · `add-damage-part{formula,type?}` (bracket-flavor strings; omit `type` to inherit the weapon's) · `add-attack-bonus{formula}` (attack config parts, no flavor) · `crit-threshold{value}` (min semantics, writes `rolls[0].options.criticalSuccess`) · `dice-floor{min,faces?,damageType?}` (injects `min` dice modifiers pre-evaluation) · `subtract-damage{amount,damageTypes}` (defender-side, shared budget, idempotency-tagged on `options._hoopEffects`) · `mark-target{key,expiry,maxTargets?}` (attacker-side mark store; expiry `{kind:"end-of-marker-next-turn"}` or `{kind:"rounds",rounds:N}`) · `consume-mark{key}` (clears exactly the matcher-matched entries — same pure lookup, same tick) · `set-advantage` (writes the `rolls[0].options.advantage` BOOLEAN — `applyKeybindings` recomputes `advantageMode` from it AFTER the hook; writing advantageMode directly gets clobbered) · `bypass-resistance{damageType}` (stamps a namespaced marker into matching rolls' `options.properties`; the ambient defender-side handler honors it via `options.ignore.resistance`).
 
 Substitutions in string fields:
 - `@dotted.path` → `actor.system.*` traversal.
@@ -104,7 +110,7 @@ Effects support an optional `if:` gate — a single match-entry (`trigger` / `co
 
 ## Adding a new rule
 
-1. JSON → `scripts/rules/<rule-id>.json`. Filename must equal `id`.
+1. JSON → `scripts/rules/<rule-id>.json` — single-part (top-level `on`/`match`/`do`) or multi-part (`parts: [...]`, see schema section). Filename must equal `id`. Class-gated rules group automatically in the library browser; otherwise set `source.type` (or `source.group`) so the rule doesn't land in "General".
 2. Add `"<rule-id>"` to `BUILT_IN_RULE_IDS` in `main.js`.
 3. New matcher kind → extend `MATCHERS` in `engine/match.js`.
 4. New effect kind → extend `APPLIERS` in `engine/effects.js`.
@@ -117,7 +123,9 @@ Effects support an optional `if:` gate — a single match-entry (`trigger` / `co
 Hook order during a typical attack-to-damage use. **Arg shapes below were source-verified against the dnd5e `release-5.2.1` GitHub tag (2026-07)** — `attack.mjs`, `activity/mixin.mjs`, `dice/basic-roll.mjs`, `actor.mjs`. Non-V2 and `V2`-suffixed hook names both fire with identical args in 5.2.1.
 
 - `dnd5e.preUseActivity(activity, usageConfig, dialogConfig, messageConfig)` — earliest; **async-safe**, before Midi's chain. Best place for opt-in popups; stash decision on `usageConfig` to thread through to roll-time.
-- `dnd5e.preRollAttack(config, dialog, message)` — `config.subject` = the AttackActivity. **The crit threshold lives at `config.rolls[0].options.criticalSuccess`** (seeded from `activity.criticalThreshold`) — NOT at `config.criticalThreshold`, which nothing reads (v0.2.x Improved Critical bug). `config.rolls[0].parts` is **undefined at this point** — `_buildAttackConfig` appends the standard parts after the hook, so parts you create+push here survive. `config.attackMode` (`oneHanded`/`twoHanded`/`offhand`/`thrown`) is available for versatile/two-handed detection (capability B6).
+- `dnd5e.postUseActivity(activity, usageConfig, results)` — fires after the activity's use completes (a cancelled usage dialog never reaches it). `results.message` is the created usage chat message — a ChatMessage document, or plain message-config data when creation was suppressed (read id via `results.message?.id ?? results.message?.data?._id`). Hoop's hook for on-activation rules (Hexblade's Curse applying its curse).
+- **Targets at roll time**: the ONLY live source at attack/damage hook time is `game.user.targets` on the ROLLING client — target descriptors reach `flags.dnd5e.targets` only after message creation. Dispatch threads `ctx.targets` (normalized `{actor, token, actorUuid, tokenUuid, name}`) into the attack/damage builders; `preCalculateDamage` deliberately gets `targets: null` (defender side, often the GM client).
+- `dnd5e.preRollAttack(config, dialog, message)` — `config.subject` = the AttackActivity. **The crit threshold lives at `config.rolls[0].options.criticalSuccess`** (seeded from `activity.criticalThreshold`) — NOT at `config.criticalThreshold`, which nothing reads (v0.2.x Improved Critical bug). `config.rolls[0].parts` is **undefined at this point** — `_buildAttackConfig` appends the standard parts after the hook, so parts you create+push here survive. `config.attackMode` (`oneHanded`/`twoHanded`/`offhand`/`thrown`) is available for versatile/two-handed detection (capability B6). **Advantage injection: set `rolls[0].options.advantage = true` (the BOOLEAN)** — `buildConfigure` fires the preRoll hooks FIRST, then `D20Roll.applyKeybindings` UNCONDITIONALLY recomputes `advantageMode` from `roll.options.advantage || config.advantage || keys`; writing `advantageMode` directly gets clobbered by that recompute.
 - `dnd5e.rollAttack(rolls, data)` — post-d20, `data.subject` = activity. **dnd5e 5.2.x has NO clean post-target-resolution hook**; for hit/miss-aware rules use `globalThis.MidiQOL.Workflow.workflows.get(<uuid>)` and read `workflow.hitTargets` / `missedTargets`.
 - `dnd5e.preRollDamage(config, dialog, message)` — fires once per activity-use even for multi-target; push bracket-flavor strings to `config.rolls[i].parts`.
 - `dnd5e.postDamageRollConfiguration(rolls, config, dialog, message)` — fires in `BasicRoll.buildConfigure` with **built-but-unevaluated** Roll instances. The ONLY correct point for die manipulation: push Foundry `min`/`max` modifiers onto `roll.terms[].modifiers` (GWF `min3`, Elemental Adept `min2`). Damage type per roll at `roll.options.type` / `.types`.
@@ -127,6 +135,12 @@ Hook order during a typical attack-to-damage use. **Arg shapes below were source
 - `dnd5e.preCombatRecovery(combatant, periods)` — fires on rest; `periods` is `["turn"|"short"|"long"|"day"]`.
 
 Weapon-mastery property codes (2024 PHB; data-present but **NOT automated** in 5.2.x — modules must implement): `gra` Graze · `cle` Cleave · `nik` Nick · `psh` Push · `sap` Sap · `slw` Slow · `top` Topple · `vex` Vex. Detect via `weapon.system.properties.includes(code)`. Ranged weapons: `weapon.system.type.value ∈ {simpleR, martialR}`.
+
+Additional v0.4 source-verified facts (release-5.2.1 tag):
+
+- **Weapon mastery data**: the weapon's mastery property is `weapon.system.mastery` (StringField, e.g. `"vex"`); the CHARACTER's trained masteries live at `system.traits.weaponProf.mastery.value` — a Set of BASE-ITEM identifiers (`"shortbow"`), matched against `weapon.system.type.baseItem` (mirrors the `weapon.masteryOptions` getter). `.bonus` holds extra mastery PROPERTY names (Tactical-Master-style) and is deliberately NOT consulted by `actorHasWeaponMastery` — OR-ing it in would over-grant. Damage-roll options do NOT carry mastery; attack-roll options carry the last-used choice.
+- **2024 SRD spell effects**: Hunter's Mark ships a target ActiveEffect with `statuses: ["marked"]`; Hex ships six (one per ability) each with `statuses: ["cursed"]`. dnd5e's chat-card apply-effect flow HARD-REQUIRES ownership or GM (client-side check, no system socket relay) — in production Midi-QOL relays the application. Read surface: `actor.statuses` (Set of slugs). Core dnd5e does NOT translate statuses into roll advantage — that's Midi's job.
+- **Damage-application properties round-trip**: both dnd5e apply paths (`applyChatCardDamage`, the GM `damage-application` element) rebuild `damages[]` from the message's rolls with `properties: new Set(roll.options.properties ?? [])`, and `aggregateDamageRolls(..., {respectProperties: true})` keeps differently-tagged rolls separate — the Elemental Adept bypass marker rides this. `calculateDamage`'s `options.ignore.resistance` accepts `true` or a `Set<damageType>` (native bypass mechanism); options carry NO source reference (no actor/activity/message), which is why the bypass needs the marker protocol instead of a defender-side subscription lookup.
 
 ## Midi-QOL coexistence (always present in production)
 
@@ -146,7 +160,8 @@ Midi v13+ uses `MIXED` libWrapper wrappers, so native `dnd5e.*` hooks still fire
 | Actor subscriptions (linked) | `actor.flags.hoop-effects.subscriptions` | GM or owner |
 | Actor subscriptions (unlinked) | `token.delta.flags.hoop-effects.subscriptions` | GM |
 | Item subscriptions | `item.flags.hoop-effects.subscriptions` | GM or owner |
-| Cooldown state | `actor.flags.hoop-effects.cooldowns` | Engine (GM client only) |
+| Cooldown state | `actor.flags.hoop-effects.cooldowns` | Engine (rolling client, serialized queue) |
+| Target marks (attacker-side) | `actor.flags.hoop-effects.marks` | Engine (rolling client, serialized queue) |
 
 ```js
 // Subscription shape
@@ -154,7 +169,16 @@ Midi v13+ uses `MIXED` libWrapper wrappers, so native `dnd5e.*` hooks still fire
 
 // Cooldown state shape
 { [subscriptionId]: { [cooldownKey]: { messageId, consumedAt } } }
+
+// Mark state shape (attacker-side — see engine/marks.js header for the
+// full rationale: permission envelope, uuid-based target identity
+// [INVERSE of the cooldown prototype-pinning], lazy snapshot expiry)
+{ [subscriptionId]: { [markKey]: [ { targetTokenUuid, targetActorUuid,
+  appliedAt, combat: null|{combatId, markerCombatantId, appliedRound,
+  expiryRound}, expiry } ] } }
 ```
+
+**Flag writes**: every cooldown/mark write goes through `enqueueFlagMutation(actor, flagKey, mutateFn)` in `dispatch.js` — a per-actor-per-flag promise queue serializing whole read-modify-write cycles on top of `replaceModuleFlag` (the unset-then-set deep-merge workaround). Vex clears a mark at preRollAttack and re-sets it at preRollDamage sub-second apart; unserialized, the second cycle reads between the first's unset and set and silently drops it. Any new write path MUST use the queue.
 
 ## Scene-control button
 
@@ -174,11 +198,18 @@ Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 po
 - ✅ v0.3.0 phase 2 — engine primitives: `engine/actor-lookups.js` (class/subclass/ranged/heavy-armor, identifier-or-name matching); `{calc:half-level-dice}` substitution; matchers `actor-has-subclass` / `item-name-includes` / `weapon-ranged` / `wearing-heavy-armor` / `any-of`; appliers `add-attack-bonus` / `subtract-damage`; `dnd5e.preCalculateDamage` context builder (defender-side, sync-only).
 - ✅ v0.3.0 phase 3 — six tier-1 rules, 2024 PHB text: superior-critical, sneak-attack (advantage detection deferred — documented MVP caveat), archery-fighting-style, agonizing-blast (parameterized chosen cantrip), heavy-armor-master (PB reduction; double-application caveat vs SRD-feat AEs), elemental-adept (floor half; resistance bypass → v0.4).
 - ✅ v0.3.0 phase 4 — presentation surfaces: `ui/subscription-status.js` (pure shared model) + character-sheet tab (P6, `renderCharacterActorSheet` injection) + combat-tracker cooldown badges (P5, `renderCombatTracker`); `openOverview(actorId)` pre-scoping.
-- ⏳ v0.4 (roadmap): target-state matchers (B1) + status injection (B3) → Hexblade's Curse / Hunter's Mark / Hex / weapon-mastery family; rule library browser (P8); Elemental Adept resistance bypass (B4).
+- ✅ v0.4.0 phase 1 — multi-part rule schema: `parts: [{on, match, do}]` (exactly-one-of with legacy shape), `ruleParts()` accessor (no load-time mutation), `indexByHook → [{ruleId, partIndex}]`, all-parts cooldown scan in effect-preview.
+- ✅ v0.4.0 phase 2 — attacker-side mark store (`engine/marks.js`): snapshot-based LAZY expiry (no counters — cross-client double-decrement race), uuid-based target identity (inverse of cooldown prototype-pinning), serialized per-actor flag queue (`enqueueFlagMutation` — Vex's clear-then-set within one attack interleaves without it), idempotent combat-advance prune, Overview reset wipes marks too.
+- ✅ v0.4.0 phase 3 — matchers `target-has-status` / `self-has-mark-on-target` / `target-missing-hp` / `weapon-has-mastery`; appliers `mark-target` / `consume-mark` / `set-advantage` (BOOLEAN injection point, source-verified) ; renderers; fixed untyped `add-damage-part` rendering "undefined" in previews/cards (hit Sneak Attack since v0.3).
+- ✅ v0.4.0 phase 4 — `ctx.targets` threading (normalizeTargets from `game.user.targets`), combat snapshot + markState in base ctx, `dnd5e.postUseActivity` builder (signature source-verified), per-target status/hp probes in `runRule.eval` logs.
+- ✅ v0.4.0 phase 5 — five rules: hunters-mark, hex (native-status readers), hexblades-curse (3 parts, legacy XGE), vex-mastery (2 parts), colossus-slayer.
+- ✅ v0.4.0 phase 6 — Elemental Adept resistance bypass: `bypass-resistance` marker into roll `options.properties` (message round-trip source-verified) + ambient defender-side `preCalculateDamage` handler → `options.ignore.resistance`. Hoop's FIRST subscription-less handler.
+- ✅ v0.4.0 phase 7 — P8 library browser in-place: pure `ui/library-view.js` view-model (derived grouping, party eligibility, filter) + Overview library panel rework (search, groups, richer cards, Subscribe-via-actor-picker).
+- ⏳ v0.4 deferred → v0.5: Sap / Slow / Topple / Push / Graze (enemy-side rolls, target AEs, saves, miss detection — need the socketlib/Midi-workflow slice), Hexblade's Curse heal-on-kill (death detection), per-target fan-out (B9).
 - ⏳ v0.5 (roadmap): resource pools (B8), pre/post-roll choice modals (B11/B5), Graze + Overchannel (B10 Midi workflow read + socketlib popup).
 - 📋 Roadmap: `docs/2026-05-14-effects-and-presentation-roadmap.md` — tier 1/2/3 capability map + presentation surface inventory + v0.3 → v1.0 build order
 
-160 unit tests passing (`npm test`). Current build: `dist/hoop-effects-0.3.0.zip` (NOT yet live-verified — v0.2.x was never live-tested either; the v0.3.0 live checklist below is the first full pass).
+235 unit tests passing (`npm test`). Current build: `dist/hoop-effects-0.4.0.zip` (NOT live-verified — neither was v0.3.0; the v0.3.0 and v0.4.0 checklists below are both awaiting their first live pass).
 
 ## Open tripwires (verify in live Foundry before assuming)
 
@@ -192,7 +223,12 @@ Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 po
    - **(b) `setFlag` deep-merge default** (the REAL root cause, v0.2.2): Foundry's `Document#update` (and therefore `setFlag`) deep-merges object values by default. `setFlag("hoop-effects", "cooldowns", {})` does NOT replace the existing cooldowns map — the empty source merges nothing into the existing entries and leaves them untouched. The "Reset" button's setFlag committed cleanly with no errors, returned a resolved promise, but the state was never actually changed. Per-turn reset (`resetActorCooldowns`) had the same bug: writing a state with missing keys doesn't delete those keys, deep-merge preserves them. v0.2.2's `writeCooldownState` helper unsetFlags first (which uses `-=cooldowns` internally to delete), then setFlags the new value if non-empty. Two awaits per write, but correct. See workspace CLAUDE.md "**`setFlag` with an object value DOES NOT replace — it deep-merges**" for the platform-level pattern.
    **Diagnostic logs to watch:** `cooldown.consume.committed.stateAfter`, `cooldown.cleared-all.actuallyCleared`, `cooldown.reset.stateAfter` — these re-read the flag after the write and report what's actually persisted. If `actuallyCleared` is `false` or `stateAfter` doesn't match the intent, deep-merge has re-regressed (someone added a path that bypasses `writeCooldownState`).
 7. **`_updatePosition` first-render crash needs a try/catch, not just an `if (!this.element)` guard.** V13 build 351's super `_updatePosition` reads a content DESCENDANT (`.window-content` / part body) that isn't attached yet during the scene-control launch path's first render. The cheap guard in `Laps/CLAUDE.md` ("Pair `height: 'auto'` with a defensive override") is necessary but not sufficient — `this.element` itself is truthy at that point, the null target is a child. v0.2.1's pattern: `try { return super._updatePosition(position); } catch (e) { warn(...); return position ?? this.position; }`. Suppression is safe because setPosition fires again after the content attaches; the user-facing window snaps to position on the second pass.
-8. **dnd5e 5.x `rolls[].parts` are STRINGS, not objects.** The `dnd5e.preRollDamage` hook config has `rolls[i].parts: string[]`. Each entry is a Foundry Roll formula like `"1d8"` or `"@mod"`, and the damage TYPE is encoded inline as bracket-flavor: `"1d6[fire]"`, `"@abilities.cha.mod[radiant]"` (per the dnd5e wiki Active-Effect-Guide examples — same format as `system.bonuses.mwak.damage`). dnd5e's `DamageRoll.buildConfigure` maps over `parts` and calls `new DamageRoll(formula)` per entry. **Pushing an object into `parts` is fatal** — dnd5e doesn't extract `.formula` from it; it stringifies via template/coercion and gets `"[object Object]"`, which fails Foundry's PEG roll parser on the leading `"["` and silently aborts the entire activity's damage flow (no roll output, no chat message, no error chain visible to the user). v0.2.0–v0.2.2 had this bug — every fire of Genie's Wrath was killing the weapon damage roll, but the rule's gate-passing log + chat-card emission still ran, masking the real failure. **For multi-term formulas, wrap in parens** so flavor applies to the whole expression: `1d6 + 2[fire]` flavors only `2`; `(1d6 + 2)[fire]` flavors the sum. v0.2.3 in `engine/effects.js add-damage-part` does the wrap conditionally on `/[+\-*/\s]/`.
+8. **`dnd5e.postUseActivity` under Midi is unverified live.** The signature `(activity, usageConfig, results)` and `results.message` are source-verified at the tag, but whether the hook fires normally through Midi's MIXED wrapper (and whether `results.message` carries an id there) is live-only. Hexblade's Curse part 1 no-fires if wrong — `dispatchHook.fire` for postUseActivity is the log to watch.
+9. **`set-advantage` under Midi fast-forward is unverified live.** Setting `rolls[0].options.advantage = true` at preRollAttack is the source-verified core injection point, but Midi computes its own advantage and fast-forwards dialogs. If Vex advantage doesn't stick under Midi, the fallback lever is ALSO setting `config.advantage = true` (same recompute chain) — and check `midi-qol.RollComplete` ordering.
+10. **Hunter's Mark / Hex depend on the status actually landing on the target.** dnd5e's apply-effect flow requires ownership/GM; production relies on Midi relaying it. If these rules "mysteriously never match", read the per-target probes in `runRule.eval` (`contextProbe.targets[].statuses`) — an empty statuses array means the spell's effect was never applied to the target (player workflow or Midi effect-application settings), not an engine bug.
+11. **Mark-expiry edges under GM combat-tracker surgery.** Liveness reads the CURRENT turn order, so initiative reorders self-correct. But a GM REWINDING the round/turn can resurrect an expired-but-unpruned mark (round drops back below expiryRound → live again), while an already-pruned mark stays gone — asymmetric by design (prune is destructive hygiene; lazy check is the correctness mechanism). Don't chase phantom "mark came back" reports without checking for a tracker rewind.
+12. **EA resistance-bypass is verified for dnd5e's OWN damage-application paths only.** Midi's auto-apply builds its damage details in its workflow; whether `damages[].properties` still carries the marker there is live-only. Diagnostic: `ambient.resistance-bypass` log on the applying client — if it never fires under Midi auto-apply but fires via the chat-card apply button, Midi's path drops properties and the bypass needs a Midi-specific adapter (v0.5).
+13. **dnd5e 5.x `rolls[].parts` are STRINGS, not objects.** The `dnd5e.preRollDamage` hook config has `rolls[i].parts: string[]`. Each entry is a Foundry Roll formula like `"1d8"` or `"@mod"`, and the damage TYPE is encoded inline as bracket-flavor: `"1d6[fire]"`, `"@abilities.cha.mod[radiant]"` (per the dnd5e wiki Active-Effect-Guide examples — same format as `system.bonuses.mwak.damage`). dnd5e's `DamageRoll.buildConfigure` maps over `parts` and calls `new DamageRoll(formula)` per entry. **Pushing an object into `parts` is fatal** — dnd5e doesn't extract `.formula` from it; it stringifies via template/coercion and gets `"[object Object]"`, which fails Foundry's PEG roll parser on the leading `"["` and silently aborts the entire activity's damage flow (no roll output, no chat message, no error chain visible to the user). v0.2.0–v0.2.2 had this bug — every fire of Genie's Wrath was killing the weapon damage roll, but the rule's gate-passing log + chat-card emission still ran, masking the real failure. **For multi-term formulas, wrap in parens** so flavor applies to the whole expression: `1d6 + 2[fire]` flavors only `2`; `(1d6 + 2)[fire]` flavors the sum. v0.2.3 in `engine/effects.js add-damage-part` does the wrap conditionally on `/[+\-*/\s]/`.
 
 ## Verification (boot log)
 
@@ -202,9 +238,11 @@ hoop-effects | module load    { time }
 hoop-effects | init           { foundryVersion: "13.351", systemId: "dnd5e", systemVersion: "5.2.1" }
 hoop-effects | setup          { midiActive: true, socketlibActive: true, daeActive: true }
 hoop-effects | ready          { user, isGM }
-hoop-effects | rule-loader.disk-loaded   { count: 9, ids: [...] }
-hoop-effects | dispatch.install          { ruleCount: 9, hooks: ["dnd5e.preRollAttack","dnd5e.preRollDamage","dnd5e.postDamageRollConfiguration","dnd5e.preCalculateDamage"] }
+hoop-effects | rule-loader.disk-loaded   { count: 14, ids: [...] }
+hoop-effects | dispatch.install          { ruleCount: 14, hooks: ["dnd5e.preRollAttack","dnd5e.preRollDamage","dnd5e.postDamageRollConfiguration","dnd5e.preCalculateDamage","dnd5e.postUseActivity"] }
 ```
+
+(The ambient resistance-bypass handler registers on `dnd5e.preCalculateDamage` regardless of the hook index — it logs only when a marker is present.)
 
 For each rule: fire its trigger and confirm `runRule.eval { matched: true }` in the log. All-`false` = wrong context-builder.
 
@@ -221,6 +259,20 @@ For each rule: fire its trigger and confirm `runRule.eval { matched: true }` in 
 - [ ] **Cooldowns**: `stateAfter` logs match intent (tripwire 6 deep-merge watch); Reset button clears.
 - [ ] **Sheet tab**: appears on the PC sheet, survives re-render, toggle works, Manage opens the Overview scoped to the actor.
 - [ ] **Tracker badges**: dots per subscribed combatant, flip red on consume / green on turn reset without manual refresh, click opens Overview.
+- [ ] All of the above with **Midi-QOL active**.
+
+### v0.4.0 additions checklist (target-state family + library browser)
+
+- [ ] **Boot**: `rule-loader.disk-loaded { count: 14 }`; `dispatch.install` hooks include `dnd5e.postUseActivity`; no SyntaxError.
+- [ ] **Hunter's Mark**: cast, apply the Marked effect to the target (chat card / Midi); attack WITH THE TARGET TARGETED → `+1d6 force` part + card. Vs an unmarked target: `runRule.eval` shows `matched: false` with the target probe listing its statuses (empty statuses = effect never landed — tripwire 10, not an engine bug).
+- [ ] **Hex**: same shape, `cursed` status, `+1d6 necrotic`.
+- [ ] **Hexblade's Curse**: use the feature while targeting a creature → `marks.apply.committed` shows the entry, once-per-short-rest consumed; attacks vs the cursed target → `crit-threshold-set 19` (and an actual crit on a 19) + `+PB` damage part; re-use before rest → gated; short rest → available again. (Tripwire 8: if part 1 never fires, watch `dispatchHook.fire` for postUseActivity.)
+- [ ] **Vex**: hit with a Vex-mastery weapon (mastery trained on the sheet) → mark committed; NEXT attack vs that creature (targeted) → advantage pre-selected in the roll dialog + "Advantage on this attack" card + mark consumed; no advantage vs a different target; expired after your following turn ends. (Tripwire 9 if advantage doesn't stick under Midi.)
+- [ ] **Colossus Slayer**: full-HP target → no fire (probe shows `hp.value === hp.max`); wounded target → `+1d8` once; second wounded hit same turn → gated; next turn → fires again.
+- [ ] **Elemental Adept bypass**: fire spell vs a fire-RESISTANT NPC → applied damage NOT halved, `ambient.resistance-bypass { types: ["fire"] }` on the applying client; an unsubscribed caster's fire spell still halves. Verify under BOTH the dnd5e chat-card apply button AND Midi auto-apply (tripwire 12).
+- [ ] **Marks hygiene**: `marks.pruned` fires on turn changes for actors holding marks; Overview "Reset cooldowns" clears marks too (`cooldown.cleared-all` shows `marksAfter: {}`).
+- [ ] **Library browser**: search filters live without losing input focus; groups render classes-first (Fighter/Ranger/Rogue/Warlock, then Weapon Mastery/Spell Riders/Feats); "Only party-eligible" hides rules no party character qualifies for; Subscribe ▾ per card → actor picker → parameterized rules open SubscribeApp, parameterless subscribe directly; the subscription lands on the chosen actor.
+- [ ] **Library browser rendering details** (first use of these patterns): the `<details>` subscribe pickers open/close inside the ApplicationV2 dialog; only one picker open at a time (accordion via `name` attr — degrades to independent toggles on older Chromium); the ✓ confirm click resolves through the nested markup (`[data-action]` deepest nesting so far); description line-clamp + eligibility chips look sane at the dialog's 720px width (widen `position.width` if cramped); shared two-pane scroll still acceptable with the taller cards.
 - [ ] All of the above with **Midi-QOL active**.
 
 ## v0 → v0.5 → v1 polish ladder
