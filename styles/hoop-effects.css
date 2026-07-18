@@ -176,6 +176,175 @@
   font-style: italic;
 }
 
+/* ---- Library browser (P8) ----
+ * Cards are richer than the old flat +/name row, so .library-row is
+ * switched from the shared row-flex (see .subscription-row above,
+ * UNCHANGED) to a column layout here. Later rule + equal specificity
+ * wins the cascade without touching .subscription-row's declaration. */
+
+.hoop-effects-overview .library-row {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.35em;
+}
+
+.hoop-effects-overview .lib-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hoop-effects-overview .library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: var(--hoop-spacing);
+}
+
+.hoop-effects-overview .library-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+.hoop-effects-overview .library-only-eligible {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: 0.85em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.hoop-effects-overview .library-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7em;
+}
+
+.hoop-effects-overview .library-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.hoop-effects-overview .library-group-header {
+  margin: 0;
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.65;
+  border-bottom: var(--hoop-border);
+  padding-bottom: 0.25em;
+}
+
+.hoop-effects-overview .library-group-count {
+  font-weight: normal;
+  opacity: 0.8;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.hoop-effects-overview .library-empty-hint {
+  margin: 0.6em 0;
+}
+
+.hoop-effects-overview .lib-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6em;
+}
+
+.hoop-effects-overview .lib-subscribed-count {
+  opacity: 0.75;
+  font-size: 0.9em;
+}
+
+.hoop-effects-overview .lib-eligibility {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+}
+
+.hoop-effects-overview .eligibility-chip {
+  font-size: 0.72em;
+  opacity: 0.9;
+  background: rgba(63, 163, 77, 0.15);
+  border: 1px solid rgba(63, 163, 77, 0.4);
+  border-radius: 999px;
+  padding: 0.05em 0.55em;
+}
+
+.hoop-effects-overview .eligibility-chip.is-none {
+  background: rgba(0, 0, 0, 0.15);
+  border-color: var(--color-border-light, #888);
+  opacity: 0.6;
+  font-style: italic;
+}
+
+/* Native <details>/<summary> disclosure — sidesteps the ApplicationV2
+ * popover z-index/teleport problem entirely (workspace CLAUDE.md) by
+ * never leaving normal block flow: expansion just pushes the rest of
+ * the card down, no positioning of any kind needed. Shared `name`
+ * attribute (see overview.hbs) makes all cards' pickers mutually
+ * exclusive in browsers that support it; harmless no-op where not. */
+.hoop-effects-overview .subscribe-picker {
+  flex: 0 0 auto;
+}
+
+.hoop-effects-overview .subscribe-picker > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  font-size: 0.85em;
+  padding: 0.25em 0.6em;
+  border: 1px solid var(--color-border-dark-primary, #444);
+  border-radius: 4px;
+}
+
+.hoop-effects-overview .subscribe-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hoop-effects-overview .subscribe-picker > summary::after {
+  content: "\25BE";
+  opacity: 0.7;
+  font-size: 0.9em;
+  margin-left: 0.15em;
+}
+
+.hoop-effects-overview .subscribe-picker[open] > summary::after {
+  content: "\25B4";
+}
+
+.hoop-effects-overview .subscribe-picker-body {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-top: 0.4em;
+  padding: 0.4em;
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+}
+
+.hoop-effects-overview .subscribe-picker-body select {
+  flex: 1;
+  min-width: 0;
+}
+
+.hoop-effects-overview .subscribe-picker-body .empty-hint {
+  margin: 0;
+  font-style: italic;
+  opacity: 0.7;
+}
+
 /* Subscribe sub-dialog */
 .hoop-effects-subscribe {
   padding: var(--hoop-spacing);

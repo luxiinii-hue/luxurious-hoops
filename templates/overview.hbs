@@ -61,20 +61,71 @@
         <section class="library-pane">
           <h3>{{localize "HOOP_EFFECTS.Overview.Library"}}</h3>
           {{#if hasLibrary}}
-            <ul class="library-list">
-              {{#each library}}
-                <li class="library-row">
-                  <div class="lib-main">
-                    <div class="lib-name">{{name}}</div>
-                    {{#if description}}<div class="lib-description">{{description}}</div>{{/if}}
-                  </div>
-                  <button type="button" class="hoop-btn-square is-primary" data-action="open-subscribe" data-rule-id="{{id}}" title="{{localize 'HOOP_EFFECTS.Overview.Subscribe'}}">
-                    <i class="fa-solid fa-plus"></i>
-                    {{#if subscribedCount}}<span class="subscribed-count">×{{subscribedCount}}</span>{{/if}}
-                  </button>
-                </li>
+            <div class="library-toolbar">
+              <input type="search" class="library-filter" name="library-filter" autocomplete="off"
+                     placeholder="{{localize 'HOOP_EFFECTS.Overview.LibrarySearchPlaceholder'}}"
+                     value="{{libraryFilterText}}" />
+              <label class="library-only-eligible">
+                <input type="checkbox" name="library-only-eligible" {{#if libraryOnlyEligible}}checked{{/if}} />
+                {{localize "HOOP_EFFECTS.Overview.LibraryOnlyEligible"}}
+              </label>
+            </div>
+            <div class="library-groups">
+              {{#each libraryGroups}}
+                <div class="library-group" data-group-key="{{key}}" {{#if initiallyHidden}}hidden{{/if}}>
+                  <h4 class="library-group-header">{{label}} <span class="library-group-count">({{count}})</span></h4>
+                  <ul class="library-list">
+                    {{#each rules}}
+                      <li class="library-row" data-rule-id="{{ruleId}}" {{#if initiallyHidden}}hidden{{/if}}>
+                        <div class="lib-row-head">
+                          <span class="lib-name">{{nameLabel}}</span>
+                          <details class="subscribe-picker" name="hoop-library-subscribe" data-rule-id="{{ruleId}}">
+                            <summary>
+                              {{localize "HOOP_EFFECTS.Overview.Subscribe"}}{{#if subscribedCount}} <span class="lib-subscribed-count">×{{subscribedCount}}</span>{{/if}}
+                            </summary>
+                            <div class="subscribe-picker-body">
+                              {{#if hasPickerActors}}
+                                <select name="library-subscribe-actor" class="library-subscribe-actor">
+                                  <option value="" disabled {{#if placeholderSelected}}selected{{/if}}>{{localize "HOOP_EFFECTS.Overview.LibraryPickActor"}}</option>
+                                  {{#each pickerActors}}
+                                    <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+                                  {{/each}}
+                                </select>
+                                <button type="button" class="hoop-btn-square is-primary" data-action="open-subscribe" data-rule-id="{{ruleId}}" title="{{localize 'HOOP_EFFECTS.Overview.Subscribe'}}" aria-label="{{localize 'HOOP_EFFECTS.Overview.Subscribe'}}">
+                                  <i class="fa-solid fa-check"></i>
+                                </button>
+                              {{else}}
+                                <p class="empty-hint">{{localize "HOOP_EFFECTS.Overview.LibraryNoPickerActors"}}</p>
+                              {{/if}}
+                            </div>
+                          </details>
+                        </div>
+                        {{#if hasCitation}}<div class="sub-source">{{citation}}</div>{{/if}}
+                        {{#if hasEligibility}}
+                          <div class="lib-eligibility">
+                            {{#if eligibleActorNames}}
+                              {{#each eligibleActorNames}}<span class="eligibility-chip">{{this}}</span>{{/each}}
+                            {{else}}
+                              <span class="eligibility-chip is-none">{{localize "HOOP_EFFECTS.Overview.LibraryNoEligible"}}</span>
+                            {{/if}}
+                          </div>
+                        {{/if}}
+                        {{#if description}}<p class="lib-description">{{description}}</p>{{/if}}
+                        {{#if hasPreview}}
+                          <div class="sub-preview">
+                            {{#if preview.prefix}}<span class="preview-prefix">{{preview.prefix}}:</span>{{/if}}
+                            <span class="preview-items">
+                              {{#each preview.items}}<span class="preview-item {{#unless active}}is-future{{/unless}}">{{text}}</span>{{#unless @last}} · {{/unless}}{{/each}}
+                            </span>
+                          </div>
+                        {{/if}}
+                      </li>
+                    {{/each}}
+                  </ul>
+                </div>
               {{/each}}
-            </ul>
+            </div>
+            <p class="empty-hint library-empty-hint" {{#if libraryHasAnyShown}}hidden{{/if}}>{{localize "HOOP_EFFECTS.Overview.LibraryNoMatch"}}</p>
           {{else}}
             <p class="empty-hint">{{localize "HOOP_EFFECTS.Overview.NoLibrary"}}</p>
           {{/if}}
