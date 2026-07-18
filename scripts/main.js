@@ -27,6 +27,12 @@ const BUILT_IN_RULE_IDS = [
   "agonizing-blast",
   "heavy-armor-master",
   "elemental-adept",
+  // v0.4 target-state family
+  "hunters-mark",
+  "hex",
+  "hexblades-curse",
+  "vex-mastery",
+  "colossus-slayer",
 ];
 
 logRaw("module load", { time: Date.now() });

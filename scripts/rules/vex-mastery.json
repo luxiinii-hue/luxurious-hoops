@@ -1,0 +1,35 @@
+{
+  "id": "vex-mastery",
+  "schemaVersion": 1,
+  "name": "Vex (Weapon Mastery)",
+  "description": "When you hit a creature with a weapon whose mastery property is Vex and deal damage to it, you have Advantage on your next attack roll against that creature before the end of your next turn. Requires weapon mastery in that weapon (chosen on the character sheet). The engine records the vexed creature from your CURRENT TARGET at damage time and grants+consumes the Advantage on your next attack against it — target the creature when attacking. The advantage is consumed even if that next attack misses (RAW), and a new qualifying hit re-applies the mark.",
+  "displayName": "Vex (Weapon Mastery)",
+  "source": { "type": "weapon-mastery", "citation": "PHB 2024 — Weapon Mastery: Vex" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "parts": [
+    {
+      "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+      "match": [
+        { "type": "trigger", "kind": "attack-hit", "weaponOnly": true },
+        { "type": "condition", "kind": "weapon-has-mastery", "mastery": "vex" }
+      ],
+      "do": [
+        { "kind": "mark-target", "key": "vex", "expiry": { "kind": "end-of-marker-next-turn" }, "maxTargets": 1 }
+      ]
+    },
+    {
+      "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
+      "match": [
+        { "type": "condition", "kind": "self-has-mark-on-target", "key": "vex" }
+      ],
+      "do": [
+        { "kind": "set-advantage" },
+        { "kind": "consume-mark", "key": "vex" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "hexblades-curse",
+  "schemaVersion": 1,
+  "name": "Hexblade's Curse",
+  "description": "LEGACY (Xanathar's 2014 — no 2024 version exists). As a bonus action, curse a creature you can see for 1 minute: your attack rolls against it crit on 19-20 and your hits deal extra damage equal to your proficiency bonus. Once per short rest. Use the Hexblade's Curse feature item while TARGETING the creature — the engine records the cursed target from your selection. Not automated: regaining HP when the cursed target dies (no death detection yet), and early curse removal on your incapacitation.",
+  "displayName": "Hexblade's Curse",
+  "source": { "type": "subclass-feature", "citation": "XGE 2014 Warlock — The Hexblade L1 (legacy)" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "parts": [
+    {
+      "on": { "hook": "dnd5e.postUseActivity", "phase": "post" },
+      "match": [
+        { "type": "condition", "kind": "item-name-includes", "value": "hexblade" },
+        { "type": "condition", "kind": "item-name-includes", "value": "curse" },
+        { "type": "gate", "kind": "cooldown-available", "key": "once-per-short-rest" }
+      ],
+      "do": [
+        { "kind": "consume-cooldown", "key": "once-per-short-rest" },
+        { "kind": "mark-target", "key": "hexblade-curse", "expiry": { "kind": "rounds", "rounds": 10 }, "maxTargets": 1 }
+      ]
+    },
+    {
+      "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
+      "match": [
+        { "type": "condition", "kind": "self-has-mark-on-target", "key": "hexblade-curse" }
+      ],
+      "do": [
+        { "kind": "crit-threshold", "value": 19 }
+      ]
+    },
+    {
+      "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+      "match": [
+        { "type": "trigger", "kind": "attack-hit" },
+        { "type": "condition", "kind": "self-has-mark-on-target", "key": "hexblade-curse" }
+      ],
+      "do": [
+        { "kind": "add-damage-part", "formula": "@attributes.prof" }
+      ]
+    }
+  ]
+}

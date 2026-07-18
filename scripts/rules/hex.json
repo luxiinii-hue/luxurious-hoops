@@ -1,0 +1,21 @@
+{
+  "id": "hex",
+  "schemaVersion": 1,
+  "name": "Hex",
+  "description": "While your Hex spell is active, you deal an extra 1d6 Necrotic damage to the cursed target whenever you hit it with an attack roll (no once-per-turn limit). REQUIRES the spell's native 'Cursed' condition on the target: cast the spell and apply its effect via the chat card (Midi-QOL relays the application). The engine fires when at least one of your CURRENT TARGETS carries the cursed status — target the creature when attacking. Caveat: the 'cursed' status slug is shared by other curse effects (e.g. Bestow Curse), which would also trigger this rider. The ability-check Disadvantage half of Hex is handled by the spell's own effect, not this rule.",
+  "displayName": "Hex",
+  "source": { "type": "spell-rider", "citation": "PHB 2024 — Hex (level 1)" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "attack-hit" },
+    { "type": "condition", "kind": "target-has-status", "status": "cursed" }
+  ],
+  "do": [
+    { "kind": "add-damage-part", "formula": "1d6", "type": "necrotic" }
+  ]
+}
