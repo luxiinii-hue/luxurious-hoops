@@ -80,6 +80,7 @@ const LEDGER_RENDERERS = {
   },
   "mark-consumed": () => null,      // bookkeeping; the paired effect line (advantage etc.) carries the story
   "advantage-granted": () => "Advantage on this attack",
+  "resistance-bypassed": (entry) => `Ignores ${entry.damageType} resistance`,
 };
 
 export function ledgerEntryToString(entry) {

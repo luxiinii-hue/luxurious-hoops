@@ -28,6 +28,7 @@
 //   { kind: "target-marked", key, targets }
 //   { kind: "mark-consumed", key }              (suppressed from chat)
 //   { kind: "advantage-granted" }
+//   { kind: "resistance-bypassed", damageType, rollsTagged }
 
 import { substituteAll } from "./parameters.js";
 import { evaluate } from "./match.js";
@@ -327,6 +328,50 @@ const APPLIERS = {
     return { dispatch: [], ledger: [{ kind: "advantage-granted" }] };
   },
 
+  "bypass-resistance": (effect, ctx) => {
+    // Elemental Adept's second half: "spells you cast ignore Resistance
+    // to damage of the chosen type". The caster's client can't reach
+    // the DEFENDER's damage application directly, so this runs a marker
+    // protocol (verified against dnd5e release-5.2.1):
+    //   1. Here (postDamageRollConfiguration, built-but-unevaluated
+    //      rolls) we append a namespaced marker string to the matching
+    //      rolls' options.properties.
+    //   2. Roll options serialize into the chat message; BOTH dnd5e
+    //      damage-application paths rebuild damages[] with
+    //      `properties: new Set(roll.options.properties ?? [])`.
+    //   3. The ambient preCalculateDamage handler in dispatch.js spots
+    //      the marker on the defender side and adds the type to
+    //      options.ignore.resistance (dnd5e's native bypass mechanism).
+    const params = ctx.subscription?.parameters;
+    const damageType = substituteAll(effect.damageType, ctx.actor, params);
+    if (!damageType || /\{\w+\}/.test(damageType)) {
+      warn("effect.bypass-resistance-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: "damageType missing or unresolved",
+        damageTypeRaw: effect.damageType,
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    const marker = `${RESISTANCE_BYPASS_PREFIX}${damageType}`;
+    let rollsTagged = 0;
+    for (const roll of ctx.rolls ?? []) {
+      if (!rollHasDamageType(roll, damageType)) continue;
+      roll.options = roll.options ?? {};
+      // properties is an Array in the configs dnd5e builds; tolerate a
+      // Set defensively (normalize to Array — that's what serializes).
+      const props = roll.options.properties;
+      const asArray = Array.isArray(props) ? props : (props ? Array.from(props) : []);
+      if (asArray.includes(marker)) continue;   // idempotent re-fire
+      roll.options.properties = [...asArray, marker];
+      rollsTagged += 1;
+    }
+    if (rollsTagged === 0) return { dispatch: [], ledger: [] };
+    return {
+      dispatch: [],
+      ledger: [{ kind: "resistance-bypassed", damageType, rollsTagged }],
+    };
+  },
+
   "crit-threshold": (effect, ctx) => {
     // dnd5e 5.2.1 reads the crit threshold from the D20 roll's own
     // options — rolls[0].options.criticalSuccess, seeded from
@@ -361,6 +406,44 @@ const APPLIERS = {
     };
   },
 };
+
+// Marker-protocol constants + defender-side helpers for the
+// bypass-resistance applier. The prefix is namespaced so the marker can
+// never collide with real dnd5e item-property codes; dnd5e renders
+// unknown property keys as nothing (no CONFIG label), so the marker is
+// invisible in damage tooltips.
+export const RESISTANCE_BYPASS_PREFIX = "hoop-effects:ignore-resistance:";
+
+// Pure: scan DamageDescription[] properties (Set or Array) for bypass
+// markers → Set of damage types to un-resist.
+export function collectBypassTypes(damages) {
+  const types = new Set();
+  for (const d of damages ?? []) {
+    d?.properties?.forEach?.(p => {
+      if (typeof p === "string" && p.startsWith(RESISTANCE_BYPASS_PREFIX)) {
+        types.add(p.slice(RESISTANCE_BYPASS_PREFIX.length));
+      }
+    });
+  }
+  return types;
+}
+
+// Pure-ish (mutates options in place — that's the dnd5e contract):
+// merge bypass types into options.ignore.resistance, respecting an
+// existing `true` (already ignoring everything) or Set. Returns whether
+// anything changed.
+export function applyIgnoreResistance(options, types) {
+  if (!options || !types || types.size === 0) return false;
+  options.ignore ??= {};
+  const current = options.ignore.resistance;
+  if (current === true) return false;
+  if (current instanceof Set) {
+    for (const t of types) current.add(t);
+    return true;
+  }
+  options.ignore.resistance = new Set(types);
+  return true;
+}
 
 // dnd5e 5.2.1 damage roll configs carry the damage type on the roll's
 // options — `type` (resolved single type) and/or `types` (candidate set

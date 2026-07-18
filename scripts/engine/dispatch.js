@@ -16,7 +16,7 @@
 
 import { log, warn } from "../logger.js";
 import { evaluate } from "./match.js";
-import { applyPipeline } from "./effects.js";
+import { applyPipeline, collectBypassTypes, applyIgnoreResistance } from "./effects.js";
 import { indexByHook, ruleParts } from "./rule-loader.js";
 import {
   resetForKeys,
@@ -52,6 +52,40 @@ export function installDispatch(library) {
   }
 
   installResetListeners();
+  installGlobalHandlers();
+}
+
+// ---- Ambient (subscription-less) handlers -----------------------------
+//
+// The module's ONE ambient handler: honor resistance-bypass markers on
+// the DEFENDER side. The bypass-resistance applier (caster side, runs
+// under a normal subscription) stamps a namespaced marker into the
+// damage rolls' options.properties; those serialize through the chat
+// message and arrive here in damages[].properties. The defender has no
+// subscription — authorization came from the caster's subscription that
+// stamped the marker. MUST stay synchronous: Midi-QOL calls the
+// calculateDamage path synchronously in some flows.
+let _globalHandlersInstalled = false;
+function installGlobalHandlers() {
+  if (_globalHandlersInstalled) return;
+  _globalHandlersInstalled = true;
+  Hooks.on("dnd5e.preCalculateDamage", (actor, damages, options) => {
+    try {
+      const types = collectBypassTypes(damages);
+      if (types.size === 0) return;
+      const changed = applyIgnoreResistance(options, types);
+      log("ambient.resistance-bypass", {
+        actor: actor?.name,
+        types: Array.from(types),
+        changed,
+        ignoreShape: options?.ignore?.resistance === true
+          ? "true"
+          : Array.from(options?.ignore?.resistance ?? []),
+      });
+    } catch (e) {
+      warn("ambient.preCalculateDamage", e);
+    }
+  });
 }
 
 // ---- Per-hook context builders ----------------------------------------

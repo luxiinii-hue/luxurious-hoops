@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyEffect, applyPipeline } from "../scripts/engine/effects.js";
+import {
+  applyEffect,
+  applyPipeline,
+  collectBypassTypes,
+  applyIgnoreResistance,
+  RESISTANCE_BYPASS_PREFIX,
+} from "../scripts/engine/effects.js";
 
 const mkCtx = (overrides = {}) => ({
   actor: { system: { attributes: { prof: 4 } } },
@@ -518,4 +524,66 @@ test("set-advantage: creates options when missing; skips cleanly without rolls[0
 
   const out = applyEffect({ kind: "set-advantage" }, mkCtx({ config: { rolls: [] } }));
   assert.deepEqual(out, { dispatch: [], ledger: [] });
+});
+
+// ---- v0.4 resistance-bypass marker protocol ----------------------------
+
+test("bypass-resistance: tags matching-type rolls with the namespaced marker, idempotently", () => {
+  const ctx = mkCtx({
+    rolls: [
+      { options: { type: "fire", properties: ["mgc"] } },
+      { options: { type: "cold", properties: [] } },
+    ],
+  });
+  const marker = `${RESISTANCE_BYPASS_PREFIX}fire`;
+  const out = applyEffect({ kind: "bypass-resistance", damageType: "{element}" }, ctx);
+  assert.deepEqual(ctx.rolls[0].options.properties, ["mgc", marker]);
+  assert.deepEqual(ctx.rolls[1].options.properties, []);
+  assert.deepEqual(out.ledger, [{ kind: "resistance-bypassed", damageType: "fire", rollsTagged: 1 }]);
+
+  const again = applyEffect({ kind: "bypass-resistance", damageType: "{element}" }, ctx);
+  assert.deepEqual(ctx.rolls[0].options.properties, ["mgc", marker]);
+  assert.deepEqual(again, { dispatch: [], ledger: [] });
+});
+
+test("bypass-resistance: unresolved damageType or no matching rolls -> empty output", () => {
+  const unresolved = applyEffect(
+    { kind: "bypass-resistance", damageType: "{missing}" },
+    mkCtx({ rolls: [{ options: { type: "fire" } }] })
+  );
+  assert.deepEqual(unresolved, { dispatch: [], ledger: [] });
+
+  const noMatch = applyEffect(
+    { kind: "bypass-resistance", damageType: "{element}" },
+    mkCtx({ rolls: [{ options: { type: "cold" } }] })
+  );
+  assert.deepEqual(noMatch, { dispatch: [], ledger: [] });
+});
+
+test("collectBypassTypes: reads markers from Set or Array properties", () => {
+  const types = collectBypassTypes([
+    { properties: new Set([`${RESISTANCE_BYPASS_PREFIX}fire`, "mgc"]) },
+    { properties: [`${RESISTANCE_BYPASS_PREFIX}cold`] },
+    { properties: ["sil"] },
+    {},
+    null,
+  ]);
+  assert.deepEqual([...types].sort(), ["cold", "fire"]);
+});
+
+test("applyIgnoreResistance: creates a Set, merges into an existing Set, respects true", () => {
+  const fresh = {};
+  assert.equal(applyIgnoreResistance(fresh, new Set(["fire"])), true);
+  assert.deepEqual([...fresh.ignore.resistance], ["fire"]);
+
+  const merged = { ignore: { resistance: new Set(["cold"]) } };
+  applyIgnoreResistance(merged, new Set(["fire"]));
+  assert.deepEqual([...merged.ignore.resistance].sort(), ["cold", "fire"]);
+
+  const all = { ignore: { resistance: true } };
+  assert.equal(applyIgnoreResistance(all, new Set(["fire"])), false);
+  assert.equal(all.ignore.resistance, true);
+
+  assert.equal(applyIgnoreResistance({}, new Set()), false);
+  assert.equal(applyIgnoreResistance(null, new Set(["fire"])), false);
 });

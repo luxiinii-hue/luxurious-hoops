@@ -154,6 +154,10 @@ test("ledgerEntryToString: v0.4 mark / advantage kinds", () => {
   );
   assert.equal(ledgerEntryToString({ kind: "mark-consumed", key: "vex" }), null);
   assert.equal(ledgerEntryToString({ kind: "advantage-granted" }), "Advantage on this attack");
+  assert.equal(
+    ledgerEntryToString({ kind: "resistance-bypassed", damageType: "fire", rollsTagged: 1 }),
+    "Ignores fire resistance"
+  );
 });
 
 test("ledgerEntryToString: untyped damage-added renders without a type word", () => {

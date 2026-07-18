@@ -96,6 +96,10 @@ function renderStepText(step, actor, parameters) {
   if (step.kind === "set-advantage") {
     return "Advantage on the attack roll";
   }
+  if (step.kind === "bypass-resistance") {
+    const type = substituteAll(step.damageType, actor, parameters);
+    return `Ignores ${type} resistance`;
+  }
   return null;
 }
 
