@@ -4,7 +4,7 @@
   "name": "Hexblade's Curse",
   "description": "LEGACY (Xanathar's 2014 — no 2024 version exists). As a bonus action, curse a creature you can see for 1 minute: your attack rolls against it crit on 19-20 and your hits deal extra damage equal to your proficiency bonus. Once per short rest. Use the Hexblade's Curse feature item while TARGETING the creature — the engine records the cursed target from your selection. Not automated: regaining HP when the cursed target dies (no death detection yet), and early curse removal on your incapacitation.",
   "displayName": "Hexblade's Curse",
-  "source": { "type": "subclass-feature", "citation": "XGE 2014 Warlock — The Hexblade L1 (legacy)" },
+  "source": { "type": "subclass-feature", "citation": "XGE 2014 Warlock — The Hexblade L1 (legacy)", "group": "Warlock" },
   "library": true,
   "subscribable": true,
   "scope": "actor",
