@@ -25,6 +25,7 @@ import {
   stateHasAnyKey,
   consume as consumeCooldown,
 } from "./cooldowns.js";
+import { applyMarkDescriptors, pruneExpired } from "./marks.js";
 import { MODULE_ID } from "../settings.js";
 import { renderLedgerListHTML, renderRuleDisplayName } from "../storage/effect-labels.js";
 
@@ -190,62 +191,131 @@ function getCooldownState(actor) {
   return a?.flags?.[MODULE_ID]?.cooldowns ?? {};
 }
 
+function getMarkState(actor) {
+  const a = resolveCooldownActor(actor);
+  return a?.flags?.[MODULE_ID]?.marks ?? {};
+}
+
+// Plain-data snapshot of the current combat for the pure mark-liveness
+// predicate (engine/marks.js). Keeps marks.js and match.js free of
+// Foundry document types — and unit-testable.
+export function snapshotCombat(combat) {
+  if (!combat) return null;
+  return {
+    id: combat.id,
+    round: combat.round ?? 0,
+    turn: combat.turn ?? 0,
+    turns: (combat.turns ?? []).map(c => ({
+      combatantId: c?.id ?? null,
+      actorId: c?.actorId ?? c?.actor?.id ?? null,
+    })),
+  };
+}
+
 // Foundry V13 `Document#update` (and therefore `setFlag` underneath)
 // defaults to `recursive: true` — object values are DEEP-MERGED into the
 // existing data, not replaced. That means:
-//   - `setFlag("hoop-effects", "cooldowns", {})` is a NO-OP against any
-//     existing cooldown entries: empty source merges nothing in.
-//   - `setFlag("hoop-effects", "cooldowns", stateWithFewerKeys)` adds /
-//     updates the present keys but does NOT remove keys that are missing
-//     from the new state — so the per-turn reset can't actually delete
-//     once-per-turn entries either.
+//   - `setFlag("hoop-effects", key, {})` is a NO-OP against any existing
+//     entries: empty source merges nothing in.
+//   - `setFlag("hoop-effects", key, stateWithFewerKeys)` adds / updates
+//     the present keys but does NOT remove keys that are missing from
+//     the new state — resets and clears silently keep stale entries.
 //
 // This was the actual reason the v0.2.0/.1 "Reset cooldowns" button
 // appeared to do nothing: the setFlag committed successfully but didn't
-// change the data. We need `unsetFlag` first (which uses `-=cooldowns`
-// internally to delete the field), then optionally setFlag to write the
-// new shape. v0.2.2 routes every cooldown write through this helper.
-async function writeCooldownState(actor, newState) {
+// change the data. Every module-flag REPLACE goes through this helper:
+// `unsetFlag` first (which uses `-=key` internally to delete the
+// field), then setFlag the new value if non-empty. v0.2.2 introduced
+// the pattern for cooldowns; v0.4 generalizes it for the mark store.
+async function replaceModuleFlag(actor, flagKey, newState) {
   if (!actor) return;
   try {
-    await actor.unsetFlag(MODULE_ID, "cooldowns");
+    await actor.unsetFlag(MODULE_ID, flagKey);
   } catch (e) {
-    warn("writeCooldownState:unset", { actor: actor?.name, message: e?.message });
+    warn(`replaceModuleFlag:unset:${flagKey}`, { actor: actor?.name, message: e?.message });
   }
   if (newState && Object.keys(newState).length > 0) {
     try {
-      await actor.setFlag(MODULE_ID, "cooldowns", newState);
+      await actor.setFlag(MODULE_ID, flagKey, newState);
     } catch (e) {
-      warn("writeCooldownState:set", { actor: actor?.name, message: e?.message });
+      warn(`replaceModuleFlag:set:${flagKey}`, { actor: actor?.name, message: e?.message });
     }
   }
+}
+
+// Serialized per-actor-per-flag mutation queue. replaceModuleFlag is
+// TWO awaits (unset + set); two overlapping read-modify-write cycles on
+// the same flag can interleave so the second reads BETWEEN the first's
+// unset and set — computing from empty/stale state and silently
+// dropping the first mutation on commit. Vex does exactly that within
+// one attack: clear-mark at preRollAttack, set-mark at preRollDamage,
+// sub-second apart under Midi auto-roll. The queue serializes WHOLE
+// cycles: each mutateFn(currentState) → newState closure reads only
+// after the previous write committed. Cross-client atomicity is not
+// needed — mutating writes to an actor's cooldowns/marks come from the
+// rolling client, and the multi-client prune/reset paths are idempotent
+// (they converge regardless of interleaving across clients).
+const _flagQueues = new Map();
+export function enqueueFlagMutation(actor, flagKey, mutateFn) {
+  if (!actor) return Promise.resolve();
+  const queueKey = `${actor.uuid ?? actor.id}:${flagKey}`;
+  const prev = _flagQueues.get(queueKey) ?? Promise.resolve();
+  const next = prev.then(async () => {
+    const current = actor.getFlag?.(MODULE_ID, flagKey) ?? {};
+    const newState = mutateFn(current) ?? {};
+    await replaceModuleFlag(actor, flagKey, newState);
+    return newState;
+  }).catch(e => warn(`flagMutation:${flagKey}`, e));
+  _flagQueues.set(queueKey, next);
+  return next;
 }
 
 async function applyHookSideEffects(actor, sideEffects) {
   if (!sideEffects?.length || !actor) return;
   const cooldownSets = sideEffects.filter(s => s?.kind === "set-cooldown");
-  if (cooldownSets.length === 0) return;
+  const markOps = sideEffects.filter(s => s?.kind === "set-mark" || s?.kind === "clear-mark");
+  if (cooldownSets.length === 0 && markOps.length === 0) return;
 
   const targetActor = resolveCooldownActor(actor);
-  let state = getCooldownState(targetActor);
-  log("cooldown.consume.start", {
-    actor: targetActor?.name,
-    actorUuid: targetActor?.uuid,
-    isToken: !!targetActor?.isToken,
-    sourceWasToken: !!actor?.isToken,
-    cooldownSets: cooldownSets.map(s => ({ subscriptionId: s.subscriptionId, key: s.key })),
-    stateBefore: state,
-  });
 
-  for (const s of cooldownSets) {
-    state = consumeCooldown(state, s.subscriptionId, s.key, s.messageId);
+  if (cooldownSets.length > 0) {
+    log("cooldown.consume.start", {
+      actor: targetActor?.name,
+      actorUuid: targetActor?.uuid,
+      isToken: !!targetActor?.isToken,
+      sourceWasToken: !!actor?.isToken,
+      cooldownSets: cooldownSets.map(s => ({ subscriptionId: s.subscriptionId, key: s.key })),
+      stateBefore: getCooldownState(targetActor),
+    });
+    await enqueueFlagMutation(targetActor, "cooldowns", state =>
+      cooldownSets.reduce((s, c) => consumeCooldown(s, c.subscriptionId, c.key, c.messageId), state)
+    );
+    log("cooldown.consume.committed", {
+      actor: targetActor?.name,
+      actorUuid: targetActor?.uuid,
+      stateAfter: targetActor.getFlag?.(MODULE_ID, "cooldowns") ?? {},
+    });
   }
-  await writeCooldownState(targetActor, state);
-  log("cooldown.consume.committed", {
-    actor: targetActor?.name,
-    actorUuid: targetActor?.uuid,
-    stateAfter: targetActor.getFlag?.(MODULE_ID, "cooldowns") ?? {},
-  });
+
+  if (markOps.length > 0) {
+    log("marks.apply.start", {
+      actor: targetActor?.name,
+      actorUuid: targetActor?.uuid,
+      ops: markOps.map(o => ({
+        kind: o.kind,
+        subscriptionId: o.subscriptionId,
+        key: o.key,
+        targetTokenUuid: o.kind === "set-mark" ? o.entry?.targetTokenUuid : o.targetTokenUuid,
+      })),
+      stateBefore: getMarkState(targetActor),
+    });
+    await enqueueFlagMutation(targetActor, "marks", state => applyMarkDescriptors(state, markOps));
+    log("marks.apply.committed", {
+      actor: targetActor?.name,
+      actorUuid: targetActor?.uuid,
+      stateAfter: targetActor.getFlag?.(MODULE_ID, "marks") ?? {},
+    });
+  }
 }
 
 // ---- Dispatch loop ----------------------------------------------------
@@ -403,6 +473,7 @@ function installResetListeners() {
     // between GM and player clients is harmless). Unlinked tokens of
     // the same prototype dedupe via the processed set.
     const processed = new Set();
+    const combatSnapshot = snapshotCombat(combat);
     for (const combatant of combat.combatants ?? []) {
       const actor = resolveCooldownActor(combatant?.actor);
       if (!actor || processed.has(actor.id)) continue;
@@ -411,11 +482,28 @@ function installResetListeners() {
       // Skip actors with none of the target keys consumed — avoids a
       // server round-trip per combatant per turn change.
       const state = actor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
-      if (!stateHasAnyKey(state, keys)) continue;
-      try {
-        await resetActorCooldowns(actor, keys);
-      } catch (e) {
-        warn("resetActorCooldowns:turn", e);
+      if (stateHasAnyKey(state, keys)) {
+        try {
+          await resetActorCooldowns(actor, keys);
+        } catch (e) {
+          warn("resetActorCooldowns:turn", e);
+        }
+      }
+      // Mark expiry is LAZY (the liveness predicate rejects stale marks
+      // at read time); this prune is idempotent hygiene so expired
+      // entries don't accumulate on the flag. Multi-client overlap
+      // converges — safe under the same OWNER gate as the reset above.
+      const markState = actor.getFlag?.(MODULE_ID, "marks") ?? {};
+      if (Object.keys(markState).length > 0) {
+        try {
+          await enqueueFlagMutation(actor, "marks", s => pruneExpired(s, combatSnapshot));
+          log("marks.pruned", {
+            actor: actor.name,
+            stateAfter: actor.getFlag?.(MODULE_ID, "marks") ?? {},
+          });
+        } catch (e) {
+          warn("pruneActorMarks:turn", e);
+        }
       }
     }
   });
@@ -453,15 +541,21 @@ export async function clearAllCooldownsForActor(actor) {
   }
 
   const before = proto.getFlag?.(MODULE_ID, "cooldowns") ?? {};
-  await writeCooldownState(proto, {});
+  const marksBefore = proto.getFlag?.(MODULE_ID, "marks") ?? {};
+  await enqueueFlagMutation(proto, "cooldowns", () => ({}));
+  await enqueueFlagMutation(proto, "marks", () => ({}));
   const after = proto.getFlag?.(MODULE_ID, "cooldowns") ?? {};
+  const marksAfter = proto.getFlag?.(MODULE_ID, "marks") ?? {};
   log("cooldown.cleared-all", {
     actor: proto.name,
     actorUuid: proto.uuid,
     isToken: !!proto.isToken,
     stateBefore: before,
     stateAfter: after,
-    actuallyCleared: Object.keys(after).length === 0,
+    marksBefore,
+    marksAfter,
+    actuallyCleared:
+      Object.keys(after).length === 0 && Object.keys(marksAfter).length === 0,
   });
 
   // Also wipe token-deltas for any unlinked tokens of this prototype in
@@ -477,7 +571,8 @@ export async function clearAllCooldownsForActor(actor) {
     if (!tActor || tActor === proto) continue;
     if (!tActor.testUserPermission?.(game.user, "OWNER")) continue;
     const tBefore = tActor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
-    await writeCooldownState(tActor, {});
+    await enqueueFlagMutation(tActor, "cooldowns", () => ({}));
+    await enqueueFlagMutation(tActor, "marks", () => ({}));
     log("cooldown.cleared-all.token", {
       tokenId: t.id,
       actor: tActor.name,
@@ -488,9 +583,7 @@ export async function clearAllCooldownsForActor(actor) {
 }
 
 async function resetActorCooldowns(actor, keys) {
-  const current = actor.getFlag?.(MODULE_ID, "cooldowns") ?? {};
-  const next = resetForKeys(current, keys);
-  await writeCooldownState(actor, next);
+  await enqueueFlagMutation(actor, "cooldowns", current => resetForKeys(current, keys));
   log("cooldown.reset", {
     actor: actor.name,
     actorUuid: actor.uuid,
@@ -547,4 +640,4 @@ async function postFiredCard(rule, subscription, actor, ledger) {
 
 export function getLibrary() { return _library; }
 export function getHookIndex() { return _hookIndex; }
-export { applyHookSideEffects, getSubscriptionsOnActor, getCooldownState, buildContextForHook };
+export { applyHookSideEffects, getSubscriptionsOnActor, getCooldownState, getMarkState, buildContextForHook };
