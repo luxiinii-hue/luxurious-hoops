@@ -437,3 +437,85 @@ test("applyEffect: Elemental Adept shape floors only the chosen element's rolls"
   assert.deepEqual(ctx.rolls[1].terms[0].modifiers, []);
   assert.equal(out.ledger[0].damageType, "fire");
 });
+
+// ---- v0.4 mark / advantage appliers ------------------------------------
+
+const mkTarget = (n) => ({
+  name: `T${n}`,
+  tokenUuid: `Scene.s.Token.t${n}`,
+  actorUuid: `Scene.s.Token.t${n}.Actor.a${n}`,
+});
+
+test("mark-target: one set-mark descriptor per current target, entry built from combat snapshot", () => {
+  const ctx = mkCtx({
+    targets: [mkTarget(1), mkTarget(2)],
+    combat: null,
+    actor: { id: "marker1", system: {} },
+  });
+  const out = applyEffect(
+    { kind: "mark-target", key: "curse", maxTargets: 1, expiry: { kind: "rounds", rounds: 10 } },
+    ctx
+  );
+  assert.equal(out.dispatch.length, 2);
+  for (const d of out.dispatch) {
+    assert.equal(d.kind, "set-mark");
+    assert.equal(d.subscriptionId, "sub-1");
+    assert.equal(d.key, "curse");
+    assert.equal(d.maxTargets, 1);
+    assert.deepEqual(d.entry.expiry, { kind: "rounds", rounds: 10 });
+    assert.equal(d.entry.combat, null);
+  }
+  assert.deepEqual(out.ledger, [{ kind: "target-marked", key: "curse", targets: ["T1", "T2"] }]);
+});
+
+test("mark-target: no targets selected -> empty output (warn-once path)", () => {
+  const out = applyEffect({ kind: "mark-target", key: "curse" }, mkCtx({ targets: [] }));
+  assert.deepEqual(out, { dispatch: [], ledger: [] });
+});
+
+test("consume-mark: clears exactly the matched live marks", () => {
+  const t1 = mkTarget(1);
+  const markState = {
+    "sub-1": {
+      vex: [
+        { targetTokenUuid: t1.tokenUuid, targetActorUuid: t1.actorUuid, appliedAt: 1, combat: null, expiry: { kind: "end-of-marker-next-turn" } },
+        { targetTokenUuid: "Scene.s.Token.t9", targetActorUuid: "A.9", appliedAt: 1, combat: null, expiry: { kind: "end-of-marker-next-turn" } },
+      ],
+    },
+  };
+  const ctx = mkCtx({ targets: [t1], markState, combat: null });
+  const out = applyEffect({ kind: "consume-mark", key: "vex" }, ctx);
+  assert.deepEqual(out.dispatch, [{
+    kind: "clear-mark",
+    subscriptionId: "sub-1",
+    key: "vex",
+    targetTokenUuid: t1.tokenUuid,
+    targetActorUuid: t1.actorUuid,
+  }]);
+  assert.deepEqual(out.ledger, [{ kind: "mark-consumed", key: "vex" }]);
+});
+
+test("consume-mark: nothing matched -> empty output", () => {
+  const out = applyEffect(
+    { kind: "consume-mark", key: "vex" },
+    mkCtx({ targets: [mkTarget(1)], markState: {}, combat: null })
+  );
+  assert.deepEqual(out, { dispatch: [], ledger: [] });
+});
+
+test("set-advantage: writes the rolls[0].options.advantage BOOLEAN (not advantageMode)", () => {
+  const ctx = mkCtx({ config: { rolls: [{ options: {} }] } });
+  const out = applyEffect({ kind: "set-advantage" }, ctx);
+  assert.equal(ctx.config.rolls[0].options.advantage, true);
+  assert.equal("advantageMode" in ctx.config.rolls[0].options, false);
+  assert.deepEqual(out.ledger, [{ kind: "advantage-granted" }]);
+});
+
+test("set-advantage: creates options when missing; skips cleanly without rolls[0]", () => {
+  const ctx = mkCtx({ config: { rolls: [{}] } });
+  applyEffect({ kind: "set-advantage" }, ctx);
+  assert.equal(ctx.config.rolls[0].options.advantage, true);
+
+  const out = applyEffect({ kind: "set-advantage" }, mkCtx({ config: { rolls: [] } }));
+  assert.deepEqual(out, { dispatch: [], ledger: [] });
+});

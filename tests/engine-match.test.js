@@ -334,3 +334,65 @@ test("any-of: unknown sub-entry kinds conservative-reject inside the OR", () => 
   };
   assert.equal(evaluate([entry], {}), false);
 });
+
+// ---- v0.4 target-state matchers ---------------------------------------
+
+const markedTarget = {
+  name: "Gob",
+  tokenUuid: "Scene.s.Token.t1",
+  actorUuid: "Scene.s.Token.t1.Actor.a1",
+  actor: {
+    statuses: new Set(["marked"]),
+    system: { attributes: { hp: { value: 5, max: 10 } } },
+  },
+};
+
+test("target-has-status: some target carries the slug; rejects on none / empty / missing Set", () => {
+  const entry = { type: "condition", kind: "target-has-status", status: "marked" };
+  assert.equal(evaluate([entry], { targets: [markedTarget] }), true);
+  const unmarked = { ...markedTarget, actor: { statuses: new Set(["prone"]) } };
+  assert.equal(evaluate([entry], { targets: [unmarked] }), false);
+  assert.equal(evaluate([entry], { targets: [] }), false);
+  assert.equal(evaluate([entry], {}), false);
+  assert.equal(evaluate([entry], { targets: [{ actor: {} }] }), false);
+});
+
+test("self-has-mark-on-target: live mark matches; wrong subscription / no state / no targets reject", () => {
+  const entry = { type: "condition", kind: "self-has-mark-on-target", key: "vex" };
+  const markState = {
+    "sub-1": {
+      vex: [{
+        targetTokenUuid: markedTarget.tokenUuid,
+        targetActorUuid: markedTarget.actorUuid,
+        appliedAt: 1, combat: null,
+        expiry: { kind: "end-of-marker-next-turn" },
+      }],
+    },
+  };
+  const ctx = { targets: [markedTarget], markState, subscription: { subscriptionId: "sub-1" }, combat: null };
+  assert.equal(evaluate([entry], ctx), true);
+  assert.equal(evaluate([entry], { ...ctx, subscription: { subscriptionId: "sub-2" } }), false);
+  assert.equal(evaluate([entry], { ...ctx, markState: {} }), false);
+  assert.equal(evaluate([entry], { ...ctx, targets: [] }), false);
+});
+
+test("target-missing-hp: below max matches; full HP / missing data reject", () => {
+  const entry = { type: "condition", kind: "target-missing-hp" };
+  assert.equal(evaluate([entry], { targets: [markedTarget] }), true); // 5/10
+  const full = { actor: { system: { attributes: { hp: { value: 10, max: 10 } } } } };
+  assert.equal(evaluate([entry], { targets: [full] }), false);
+  assert.equal(evaluate([entry], { targets: [{ actor: {} }] }), false);
+  assert.equal(evaluate([entry], {}), false);
+});
+
+test("weapon-has-mastery: requires the wanted mastery on the weapon AND a trained actor", () => {
+  const entry = { type: "condition", kind: "weapon-has-mastery", mastery: "vex" };
+  const weapon = { type: "weapon", system: { mastery: "vex", type: { baseItem: "shortbow", value: "simpleR" } } };
+  const trained = { system: { traits: { weaponProf: { mastery: { value: new Set(["shortbow"]) } } } } };
+  const untrained = { system: { traits: { weaponProf: { mastery: { value: new Set(["longsword"]) } } } } };
+  assert.equal(evaluate([entry], { actor: trained, weapon }), true);
+  assert.equal(evaluate([entry], { actor: untrained, weapon }), false);
+  const sapWeapon = { type: "weapon", system: { mastery: "sap", type: { baseItem: "shortbow" } } };
+  assert.equal(evaluate([entry], { actor: trained, weapon: sapWeapon }), false);
+  assert.equal(evaluate([entry], { actor: trained, weapon: null }), false);
+});

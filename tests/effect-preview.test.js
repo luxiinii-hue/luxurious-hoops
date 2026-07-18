@@ -156,3 +156,41 @@ test("buildEffectPreview: dice-floor rule renders correctly", () => {
   });
   assert.deepEqual(preview.items, [{ text: "Min die value 3 (on d6s)", active: true }]);
 });
+
+test("buildEffectPreview: v0.4 step kinds — mark/advantage render, consume-mark suppressed, untyped damage clean", () => {
+  const vexRule = {
+    id: "vex-fixture",
+    parts: [
+      {
+        on: { hook: "dnd5e.preRollDamage" },
+        match: [],
+        do: [{ kind: "mark-target", key: "vex", expiry: { kind: "end-of-marker-next-turn" } }],
+      },
+      {
+        on: { hook: "dnd5e.preRollAttack" },
+        match: [],
+        do: [
+          { kind: "set-advantage" },
+          { kind: "consume-mark", key: "vex" },
+        ],
+      },
+    ],
+  };
+  const preview = buildEffectPreview({
+    rule: vexRule, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s",
+  });
+  assert.deepEqual(preview.items, [
+    { text: "Marks the target", active: true },
+    { text: "Advantage on the attack roll", active: true },
+  ]);
+
+  const untyped = {
+    id: "sneak-fixture",
+    match: [],
+    do: [{ kind: "add-damage-part", formula: "3d6" }],
+  };
+  const p2 = buildEffectPreview({
+    rule: untyped, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s",
+  });
+  assert.deepEqual(p2.items, [{ text: "+3d6 damage", active: true }]);
+});

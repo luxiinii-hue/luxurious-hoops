@@ -47,7 +47,11 @@ export function formulaToSourceLabel(formulaRaw) {
 
 const LEDGER_RENDERERS = {
   "damage-added": (entry) => {
-    const base = `+${entry.formula} ${entry.type} damage`;
+    // Untyped parts (Sneak Attack, Colossus Slayer) inherit the weapon's
+    // damage type downstream — don't render a literal "undefined".
+    const base = entry.type
+      ? `+${entry.formula} ${entry.type} damage`
+      : `+${entry.formula} damage`;
     return entry.source ? `${base} (${entry.source})` : base;
   },
   "attack-bonus-added": (entry) => {
@@ -70,6 +74,12 @@ const LEDGER_RENDERERS = {
     return scope.length ? `${base} (on ${scope.join(", ")})` : base;
   },
   "cooldown-consumed": () => null,  // bookkeeping; suppressed from user-facing strings
+  "target-marked": (entry) => {
+    const names = (entry.targets ?? []).filter(Boolean).join(", ");
+    return names ? `Marked ${names}` : "Marked target";
+  },
+  "mark-consumed": () => null,      // bookkeeping; the paired effect line (advantage etc.) carries the story
+  "advantage-granted": () => "Advantage on this attack",
 };
 
 export function ledgerEntryToString(entry) {

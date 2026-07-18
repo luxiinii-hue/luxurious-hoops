@@ -15,6 +15,8 @@
 //
 // Dispatch-layer descriptor kinds emitted from here:
 //   { kind: "set-cooldown", subscriptionId, key, messageId }
+//   { kind: "set-mark",     subscriptionId, key, entry, maxTargets }
+//   { kind: "clear-mark",   subscriptionId, key, targetTokenUuid, targetActorUuid }
 //
 // Ledger-entry kinds:
 //   { kind: "cooldown-consumed", key, subscriptionId }
@@ -23,9 +25,13 @@
 //   { kind: "crit-threshold-set", value, previous }
 //   { kind: "dice-floor-applied", min, faces, damageType, diceTouched }
 //   { kind: "damage-reduced", amount, applied, damageTypes }
+//   { kind: "target-marked", key, targets }
+//   { kind: "mark-consumed", key }              (suppressed from chat)
+//   { kind: "advantage-granted" }
 
 import { substituteAll } from "./parameters.js";
 import { evaluate } from "./match.js";
+import { buildMarkEntry, matchingLiveMarks } from "./marks.js";
 import { formulaToSourceLabel } from "../storage/effect-labels.js";
 import { log, warn } from "../logger.js";
 
@@ -234,6 +240,91 @@ const APPLIERS = {
         diceTouched,
       }],
     };
+  },
+
+  "mark-target": (effect, ctx) => {
+    // Records a mark against every CURRENT target in the attacker-side
+    // mark store (see engine/marks.js for why marks never live on the
+    // target). Emits set-mark descriptors; the dispatch layer persists
+    // them through the serialized flag queue.
+    const targets = ctx.targets ?? [];
+    if (targets.length === 0) {
+      warn("effect.mark-target-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: "no targets selected on the rolling client",
+        hint: "the player must target a token for mark-based rules to track it",
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    const subscriptionId = ctx.subscription?.subscriptionId;
+    const dispatch = [];
+    const names = [];
+    for (const t of targets) {
+      dispatch.push({
+        kind: "set-mark",
+        subscriptionId,
+        key: effect.key,
+        entry: buildMarkEntry({
+          target: t,
+          markerActorId: ctx.actor?.id,
+          combatSnapshot: ctx.combat ?? null,
+          expiry: effect.expiry,
+        }),
+        maxTargets: effect.maxTargets,
+      });
+      names.push(t.name ?? t.actor?.name ?? "target");
+    }
+    return {
+      dispatch,
+      ledger: [{ kind: "target-marked", key: effect.key, targets: names }],
+    };
+  },
+
+  "consume-mark": (effect, ctx) => {
+    // Recomputes the SAME pure lookup the self-has-mark-on-target
+    // matcher used, with the same inputs in the same synchronous tick —
+    // so the consumed entries are exactly the ones that matched.
+    const matches = matchingLiveMarks(
+      ctx.markState,
+      ctx.subscription?.subscriptionId,
+      effect.key,
+      ctx.targets,
+      ctx.combat
+    );
+    if (matches.length === 0) return { dispatch: [], ledger: [] };
+    return {
+      dispatch: matches.map(({ entry }) => ({
+        kind: "clear-mark",
+        subscriptionId: ctx.subscription?.subscriptionId,
+        key: effect.key,
+        targetTokenUuid: entry.targetTokenUuid,
+        targetActorUuid: entry.targetActorUuid,
+      })),
+      ledger: matches.map(() => ({ kind: "mark-consumed", key: effect.key })),
+    };
+  },
+
+  "set-advantage": (effect, ctx) => {
+    // dnd5e 5.2.1 fires the preRoll hooks FIRST, then
+    // D20Roll.applyKeybindings UNCONDITIONALLY recomputes
+    // rolls[i].options.advantageMode from the BOOLEAN inputs
+    // (roll.options.advantage || config.advantage || pressed keys).
+    // So the correct injection is the boolean — writing advantageMode
+    // directly gets clobbered by that recompute. Side effect worth
+    // knowing: if something else supplies disadvantage simultaneously,
+    // the recompute resolves adv+dis → normal, which is RAW-correct.
+    const roll = ctx.config?.rolls?.[0];
+    if (!roll) {
+      warn("effect.set-advantage-skipped", {
+        ruleId: ctx.rule?.id,
+        reason: "no rolls[0] on attack config",
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    roll.options = roll.options ?? {};
+    roll.options.advantage = true;
+    log("effect.advantage-set", { ruleId: ctx.rule?.id });
+    return { dispatch: [], ledger: [{ kind: "advantage-granted" }] };
   },
 
   "crit-threshold": (effect, ctx) => {

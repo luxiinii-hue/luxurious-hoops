@@ -52,6 +52,7 @@ function findCooldownKey(parts) {
 
 function renderStep(step, actor, parameters) {
   if (step.kind === "consume-cooldown") return null;  // bookkeeping, suppressed
+  if (step.kind === "consume-mark") return null;      // bookkeeping, suppressed
 
   const ifGate = step.if;
   const active = ifGate ? evaluateGate(ifGate, actor) : true;
@@ -65,8 +66,9 @@ function renderStep(step, actor, parameters) {
 function renderStepText(step, actor, parameters) {
   if (step.kind === "add-damage-part") {
     const formula = substituteAll(step.formula, actor, parameters);
-    const type = substituteAll(step.type, actor, parameters);
-    return `+${formula} ${type} damage`;
+    // Untyped parts inherit the weapon's damage type — no "undefined".
+    const type = step.type ? substituteAll(step.type, actor, parameters) : null;
+    return type ? `+${formula} ${type} damage` : `+${formula} damage`;
   }
   if (step.kind === "add-attack-bonus") {
     const formula = substituteAll(step.formula, actor, parameters);
@@ -87,6 +89,12 @@ function renderStepText(step, actor, parameters) {
     const amount = substituteAll(step.amount, actor, parameters);
     const types = (step.damageTypes ?? []).join("/");
     return types ? `−${amount} ${types} damage taken` : `−${amount} damage taken`;
+  }
+  if (step.kind === "mark-target") {
+    return "Marks the target";
+  }
+  if (step.kind === "set-advantage") {
+    return "Advantage on the attack roll";
   }
   return null;
 }

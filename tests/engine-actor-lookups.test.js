@@ -7,6 +7,7 @@ import {
   findSubclassItem,
   isRangedWeapon,
   wearsHeavyArmor,
+  actorHasWeaponMastery,
 } from "../scripts/engine/actor-lookups.js";
 
 const rogue = {
@@ -96,4 +97,42 @@ test("wearsHeavyArmor: falls back to equipped items scan", () => {
   assert.equal(wearsHeavyArmor(unequipped), false);
   assert.equal(wearsHeavyArmor({}), false);
   assert.equal(wearsHeavyArmor(undefined), false);
+});
+
+test("actorHasWeaponMastery: trained set covers baseItem and the weapon defines a mastery", () => {
+  const weapon = { type: "weapon", system: { mastery: "vex", type: { baseItem: "shortbow" } } };
+  const trained = {
+    system: { traits: { weaponProf: { mastery: { value: new Set(["shortbow"]), bonus: new Set(["push"]) } } } },
+  };
+  assert.equal(actorHasWeaponMastery(trained, weapon), true);
+});
+
+test("actorHasWeaponMastery: array-shaped trained set tolerated (flag round-trips arrayify)", () => {
+  const weapon = { type: "weapon", system: { mastery: "vex", type: { baseItem: "shortbow" } } };
+  const actor = { system: { traits: { weaponProf: { mastery: { value: ["shortbow"] } } } } };
+  assert.equal(actorHasWeaponMastery(actor, weapon), true);
+});
+
+test("actorHasWeaponMastery: rejects untrained / mastery-less weapon / missing data / bonus-only", () => {
+  const weapon = { type: "weapon", system: { mastery: "vex", type: { baseItem: "shortbow" } } };
+  const trained = { system: { traits: { weaponProf: { mastery: { value: new Set(["shortbow"]) } } } } };
+
+  const untrained = { system: { traits: { weaponProf: { mastery: { value: new Set(["longsword"]) } } } } };
+  assert.equal(actorHasWeaponMastery(untrained, weapon), false);
+
+  const noMastery = { type: "weapon", system: { mastery: "", type: { baseItem: "shortbow" } } };
+  assert.equal(actorHasWeaponMastery(trained, noMastery), false);
+
+  const noBase = { type: "weapon", system: { mastery: "vex", type: {} } };
+  assert.equal(actorHasWeaponMastery(trained, noBase), false);
+
+  assert.equal(actorHasWeaponMastery({}, weapon), false);
+  assert.equal(actorHasWeaponMastery(undefined, weapon), false);
+
+  // .bonus holds extra mastery PROPERTY names, not trained weapons —
+  // deliberately not consulted (would over-grant).
+  const bonusOnly = {
+    system: { traits: { weaponProf: { mastery: { value: new Set(), bonus: new Set(["vex"]) } } } },
+  };
+  assert.equal(actorHasWeaponMastery(bonusOnly, weapon), false);
 });

@@ -18,8 +18,10 @@ import {
   classLevels,
   isRangedWeapon,
   wearsHeavyArmor,
+  actorHasWeaponMastery,
 } from "./actor-lookups.js";
 import { substituteParams } from "./parameters.js";
+import { matchingLiveMarks } from "./marks.js";
 
 const MATCHERS = {
   // Triggers — fire-on-event predicates
@@ -57,6 +59,51 @@ const MATCHERS = {
     Array.isArray(entry.of) &&
     entry.of.length > 0 &&
     entry.of.some(sub => evaluate([sub], ctx)),
+
+  // ---- Target-state conditions (v0.4) ----
+  //
+  // All target matchers use "at least one current target matches"
+  // semantics against ctx.targets (threaded from game.user.targets on
+  // the rolling client) and reject when no targets are selected. Known
+  // approximation: with multiple/stale targets selected, one matching
+  // target fires the rule for the whole roll — per-target fan-out is
+  // roadmap B9.
+
+  // True if some target carries the given dnd5e status slug (Foundry
+  // Actor#statuses aggregates from active effects — Hunter's Mark's
+  // native effect carries "marked", Hex's carry "cursed").
+  "condition:target-has-status": (entry, ctx) =>
+    (ctx.targets ?? []).some(t => t?.actor?.statuses?.has?.(entry.status) === true),
+
+  // True if some target has a LIVE mark under this subscription+key in
+  // the attacker-side mark store. The consume-mark applier recomputes
+  // the same pure lookup with the same inputs, so matcher and applier
+  // cannot disagree about which targets matched.
+  "condition:self-has-mark-on-target": (entry, ctx) =>
+    matchingLiveMarks(
+      ctx.markState,
+      ctx.subscription?.subscriptionId,
+      entry.key,
+      ctx.targets,
+      ctx.combat
+    ).length > 0,
+
+  // True if some target is below its HP max ("missing any of its Hit
+  // Points" — Colossus Slayer). Temp HP is correctly irrelevant.
+  "condition:target-missing-hp": (_, ctx) =>
+    (ctx.targets ?? []).some(t => {
+      const hp = t?.actor?.system?.attributes?.hp;
+      return typeof hp?.value === "number"
+        && typeof hp?.max === "number"
+        && hp.value < hp.max;
+    }),
+
+  // True if the acting weapon has the given mastery property AND the
+  // actor's chosen masteries cover this weapon (see actorHasWeaponMastery
+  // for the .bonus approximation note).
+  "condition:weapon-has-mastery": (entry, ctx) =>
+    ctx.weapon?.system?.mastery === entry.mastery &&
+    actorHasWeaponMastery(ctx.actor, ctx.weapon),
 
   // Gates — engine-state predicates (cooldowns etc.)
   "gate:cooldown-available":    (entry, ctx) => isAvailable(

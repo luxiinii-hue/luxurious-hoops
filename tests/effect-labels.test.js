@@ -138,3 +138,27 @@ test("ledgerEntryToString: damage-reduced", () => {
     "−2 damage"
   );
 });
+
+test("ledgerEntryToString: v0.4 mark / advantage kinds", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "target-marked", key: "curse", targets: ["Gob"] }),
+    "Marked Gob"
+  );
+  assert.equal(
+    ledgerEntryToString({ kind: "target-marked", key: "curse", targets: ["Gob", "Orc"] }),
+    "Marked Gob, Orc"
+  );
+  assert.equal(
+    ledgerEntryToString({ kind: "target-marked", key: "curse", targets: [] }),
+    "Marked target"
+  );
+  assert.equal(ledgerEntryToString({ kind: "mark-consumed", key: "vex" }), null);
+  assert.equal(ledgerEntryToString({ kind: "advantage-granted" }), "Advantage on this attack");
+});
+
+test("ledgerEntryToString: untyped damage-added renders without a type word", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "damage-added", formula: "3d6", type: undefined, source: null }),
+    "+3d6 damage"
+  );
+});

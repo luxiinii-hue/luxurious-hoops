@@ -67,3 +67,28 @@ export function wearsHeavyArmor(actor) {
     i.system?.type?.value === "heavy"
   ) === true;
 }
+
+// Mirrors dnd5e 5.2.1 `weapon.masteryOptions` gating (verified at the
+// release-5.2.1 tag): the actor can use a weapon's mastery iff their
+// chosen mastery set — system.traits.weaponProf.mastery.value, a Set of
+// BASE-ITEM identifiers like "longsword" — covers the weapon's
+// system.type.baseItem, AND the weapon itself defines a mastery
+// property (system.mastery, e.g. "vex").
+//
+// `.bonus` (extra mastery PROPERTY names usable on top, e.g. Tactical
+// Master swaps) is deliberately NOT consulted: OR-ing it in would grant
+// e.g. Vex on any trained weapon regardless of the granting feature's
+// actual constraints. Documented approximation gap.
+//
+// Tolerates the trained set arriving as Set or Array (flag/data
+// round-trips can arrayify).
+export function actorHasWeaponMastery(actor, weapon) {
+  if (!weapon?.system?.mastery) return false;
+  const baseItem = weapon.system?.type?.baseItem;
+  if (!baseItem) return false;
+  const trained = actor?.system?.traits?.weaponProf?.mastery?.value;
+  if (!trained) return false;
+  if (typeof trained.has === "function") return trained.has(baseItem) === true;
+  if (Array.isArray(trained)) return trained.includes(baseItem);
+  return false;
+}
