@@ -17,7 +17,7 @@ import { listSubscriptions } from "../storage/subscriptions.js";
 import { buildSubscriptionStatus } from "./subscription-status.js";
 import { openOverview } from "../main.js";
 
-const MODULE_FLAG_SCOPE = "hoop-effects";
+const MODULE_FLAG_SCOPE = "luxurious-hoops";
 let refreshTimer = null;
 
 function t(key, fallback) {

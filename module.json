@@ -1,8 +1,8 @@
 {
-  "id": "hoop-effects",
-  "title": "Hoop Effects",
-  "description": "Conditional rule engine for D&D 5e — once-per-turn riders, on-miss damage, opt-in damage maximization, crit-threshold modifiers, die manipulation, resistance bypass. Unified overview of every conditional effect on a character.",
-  "version": "0.4.0",
+  "id": "luxurious-hoops",
+  "title": "Luxurious Hoops",
+  "description": "Conditional rule engine for D&D 5e — once-per-turn riders, target-bound marks, crit-threshold modifiers, die manipulation, resistance bypass. Unified overview of every conditional effect on a character.",
+  "version": "0.4.1",
   "compatibility": { "minimum": "13", "verified": "14" },
   "relationships": {
     "systems": [

@@ -25,7 +25,7 @@ export class SubscribeApp extends HandlebarsApplicationMixin(ApplicationV2) {
   };
 
   static PARTS = {
-    body: { template: "modules/hoop-effects/templates/subscribe.hbs" },
+    body: { template: "modules/luxurious-hoops/templates/subscribe.hbs" },
   };
 
   constructor(options = {}) {

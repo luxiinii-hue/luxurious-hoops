@@ -79,7 +79,7 @@ Hooks.once("setup", () => {
 // non-existent `layer:` field — that breaks the toolbar render.
 Hooks.on("getSceneControlButtons", controls => {
   const tool = {
-    name: "hoop-effects-open",
+    name: "luxurious-hoops-open",
     title: "HOOP_EFFECTS.SceneControl.OpenOverview",
     icon: "fa-solid fa-khanda",
     button: true,
@@ -89,7 +89,7 @@ Hooks.on("getSceneControlButtons", controls => {
   };
 
   const group = {
-    name: "hoop-effects",
+    name: "luxurious-hoops",
     title: "HOOP_EFFECTS.SceneControl.GroupTitle",
     icon: "fa-solid fa-khanda",
     activeTool: tool.name,

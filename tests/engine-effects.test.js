@@ -526,6 +526,45 @@ test("set-advantage: creates options when missing; skips cleanly without rolls[0
   assert.deepEqual(out, { dispatch: [], ledger: [] });
 });
 
+// ---- v0.4.1 live-parser guard (Roll.validate) --------------------------
+
+test("add-damage-part: skips a part the live Roll parser rejects instead of pushing it", () => {
+  globalThis.Roll = { validate: (f) => !String(f).includes("[") };  // pretend flavor is unsupported
+  try {
+    const ctx = mkCtx({ config: { rolls: [{ parts: [] }] } });
+    const rejected = applyEffect(
+      { kind: "add-damage-part", formula: "@attributes.prof", type: "{element}" },
+      ctx
+    );
+    assert.deepEqual(ctx.config.rolls[0].parts, []);
+    assert.deepEqual(rejected, { dispatch: [], ledger: [] });
+
+    const accepted = applyEffect({ kind: "add-damage-part", formula: "@attributes.prof" }, ctx);
+    assert.deepEqual(ctx.config.rolls[0].parts, ["4"]);
+    assert.equal(accepted.ledger.length, 1);
+  } finally {
+    delete globalThis.Roll;
+  }
+});
+
+test("add-attack-bonus: same guard applies to attack parts", () => {
+  globalThis.Roll = { validate: () => false };
+  try {
+    const ctx = mkCtx({ config: { rolls: [{ parts: [] }] } });
+    const out = applyEffect({ kind: "add-attack-bonus", formula: "2" }, ctx);
+    assert.deepEqual(ctx.config.rolls[0].parts, []);
+    assert.deepEqual(out, { dispatch: [], ledger: [] });
+  } finally {
+    delete globalThis.Roll;
+  }
+});
+
+test("parser guard: without a live Roll global everything passes (pure-test environment)", () => {
+  const ctx = mkCtx({ config: { rolls: [{ parts: [] }] } });
+  applyEffect({ kind: "add-damage-part", formula: "@attributes.prof", type: "{element}" }, ctx);
+  assert.deepEqual(ctx.config.rolls[0].parts, ["4[fire]"]);
+});
+
 // ---- v0.4 resistance-bypass marker protocol ----------------------------
 
 test("bypass-resistance: tags matching-type rolls with the namespaced marker, idempotently", () => {

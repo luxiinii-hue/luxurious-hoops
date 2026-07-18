@@ -48,10 +48,12 @@ export function formulaToSourceLabel(formulaRaw) {
 const LEDGER_RENDERERS = {
   "damage-added": (entry) => {
     // Untyped parts (Sneak Attack, Colossus Slayer) inherit the weapon's
-    // damage type downstream — don't render a literal "undefined".
+    // damage type downstream — don't render a literal "undefined". Sign-
+    // aware so a negative value doesn't render "+-1".
+    const sign = /^-/.test(String(entry.formula)) ? "" : "+";
     const base = entry.type
-      ? `+${entry.formula} ${entry.type} damage`
-      : `+${entry.formula} damage`;
+      ? `${sign}${entry.formula} ${entry.type} damage`
+      : `${sign}${entry.formula} damage`;
     return entry.source ? `${base} (${entry.source})` : base;
   },
   "attack-bonus-added": (entry) => {

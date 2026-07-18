@@ -2,7 +2,13 @@
 // can register their own settings via `registerAll({ ... })` injection
 // without touching this file's defaults.
 
-export const MODULE_ID = "hoop-effects";
+// v0.4.1: module renamed from "hoop-effects" to "luxurious-hoops"
+// (branding alignment with luxurious-summons). MODULE_ID drives the
+// install path, the flag scope on actors, setting scopes, and the rule
+// fetch path — flags written under the old id are orphaned (no deployed
+// worlds existed at rename time). Internal namespaces (CSS .hoop-*,
+// HOOP_EFFECTS i18n keys, app element ids) deliberately kept.
+export const MODULE_ID = "luxurious-hoops";
 
 export const SETTING_KEYS = {
   // World scope — GM-managed rule library + global subscriptions

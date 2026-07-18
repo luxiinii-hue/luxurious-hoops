@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeTargets, snapshotCombat } from "../scripts/engine/dispatch.js";
+import { normalizeTargets, snapshotCombat, shouldPostCard } from "../scripts/engine/dispatch.js";
 
 test("normalizeTargets: token placeables -> plain target records", () => {
   const token = {
@@ -50,4 +50,14 @@ test("snapshotCombat: plain-data snapshot with combatant/actor ids", () => {
 test("snapshotCombat: null combat -> null; missing fields default", () => {
   assert.equal(snapshotCombat(null), null);
   assert.deepEqual(snapshotCombat({ id: "c2" }), { id: "c2", round: 0, turn: 0, turns: [] });
+});
+
+test("shouldPostCard: identical card within the window dedupes; different sub or expired window passes", () => {
+  const rule = { id: "card-rule" };
+  const sub = { subscriptionId: "card-s1" };
+  const ledger = [{ kind: "damage-added", formula: "6", type: "fire" }];
+  assert.equal(shouldPostCard(rule, sub, ledger, 1000), true);
+  assert.equal(shouldPostCard(rule, sub, ledger, 1500), false, "double-fire within window suppressed");
+  assert.equal(shouldPostCard(rule, { subscriptionId: "card-s2" }, ledger, 1500), true);
+  assert.equal(shouldPostCard(rule, sub, ledger, 9000), true, "window expired -> new card allowed");
 });

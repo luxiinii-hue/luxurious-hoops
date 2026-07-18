@@ -166,3 +166,10 @@ test("ledgerEntryToString: untyped damage-added renders without a type word", ()
     "+3d6 damage"
   );
 });
+
+test("ledgerEntryToString: negative damage-added renders without a double sign", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "damage-added", formula: "-1", type: "fire", source: null }),
+    "-1 fire damage"
+  );
+});

@@ -193,4 +193,14 @@ test("buildEffectPreview: v0.4 step kinds — mark/advantage render, consume-mar
     rule: untyped, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s",
   });
   assert.deepEqual(p2.items, [{ text: "+3d6 damage", active: true }]);
+
+  const negative = {
+    id: "negative-fixture",
+    match: [],
+    do: [{ kind: "add-damage-part", formula: "-1", type: "fire" }],
+  };
+  const p3 = buildEffectPreview({
+    rule: negative, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s",
+  });
+  assert.deepEqual(p3.items, [{ text: "-1 fire damage", active: true }]);
 });

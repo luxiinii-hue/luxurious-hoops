@@ -55,7 +55,7 @@ export class OverviewApp extends HandlebarsApplicationMixin(ApplicationV2) {
   };
 
   static PARTS = {
-    body: { template: "modules/hoop-effects/templates/overview.hbs" },
+    body: { template: "modules/luxurious-hoops/templates/overview.hbs" },
   };
 
   _selectedActorId = null;
@@ -266,7 +266,7 @@ export class OverviewApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this._cooldownHook) Hooks.off("updateActor", this._cooldownHook);
     this._cooldownHook = Hooks.on("updateActor", (actor, changes) => {
       if (!actor?.id || actor.id !== this._selectedActorId) return;
-      const flagPath = changes?.flags?.["hoop-effects"];
+      const flagPath = changes?.flags?.["luxurious-hoops"];
       if (!flagPath || !("cooldowns" in flagPath)) return;
       this.render({ force: true });
     });

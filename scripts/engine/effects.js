@@ -36,6 +36,26 @@ import { buildMarkEntry, matchingLiveMarks } from "./marks.js";
 import { formulaToSourceLabel } from "../storage/effect-labels.js";
 import { log, warn } from "../logger.js";
 
+// Live-environment guard: refuse to push a part Foundry's roll parser
+// would reject. dnd5e joins all of a roll's parts into ONE formula
+// (`parts.join(" + ")`), so a single malformed part aborts the ENTIRE
+// weapon/spell damage roll with a PEG SyntaxError that never mentions
+// this module (v0.2.x shipped exactly that failure mode — tripwire 13).
+// Roll.validate only exists in a live Foundry client; in pure unit
+// tests it's absent and the guard passes everything through. The
+// warn also serves as live forensics: if a damage roll dies with a
+// parser error and this guard logged nothing, the bad part came from
+// somewhere else (another module, item data), not from here.
+function partParses(partString) {
+  const RollCls = globalThis.Roll;
+  if (typeof RollCls?.validate !== "function") return true;
+  try {
+    return RollCls.validate(partString) === true;
+  } catch {
+    return false;
+  }
+}
+
 const APPLIERS = {
   "consume-cooldown": (effect, ctx) => ({
     dispatch: [{
@@ -94,6 +114,14 @@ const APPLIERS = {
     const isMultiTerm = /[+\-*/\s]/.test(formula ?? "");
     const wrappedFormula = isMultiTerm ? `(${formula})` : (formula ?? "");
     const partString = type ? `${wrappedFormula}[${type}]` : wrappedFormula;
+    if (!partString || !partParses(partString)) {
+      warn("effect.damage-part-rejected", {
+        ruleId: ctx.rule?.id,
+        part: partString,
+        hint: "Foundry's roll parser rejects this part — skipped so the weapon damage roll survives; fix the rule's formula/type",
+      });
+      return { dispatch: [], ledger: [] };
+    }
     ctx.config.rolls[0].parts.push(partString);
     const partsAfter = ctx.config.rolls[0].parts.length;
 
@@ -129,6 +157,14 @@ const APPLIERS = {
       warn("effect.attack-bonus-skipped", {
         ruleId: ctx.rule?.id,
         reason: !roll ? "no rolls[0] on attack config" : "empty formula",
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    if (!partParses(String(formula))) {
+      warn("effect.attack-bonus-rejected", {
+        ruleId: ctx.rule?.id,
+        part: String(formula),
+        hint: "Foundry's roll parser rejects this part — skipped so the attack roll survives",
       });
       return { dispatch: [], ledger: [] };
     }
@@ -412,7 +448,7 @@ const APPLIERS = {
 // never collide with real dnd5e item-property codes; dnd5e renders
 // unknown property keys as nothing (no CONFIG label), so the marker is
 // invisible in damage tooltips.
-export const RESISTANCE_BYPASS_PREFIX = "hoop-effects:ignore-resistance:";
+export const RESISTANCE_BYPASS_PREFIX = "luxurious-hoops:ignore-resistance:";
 
 // Pure: scan DamageDescription[] properties (Set or Array) for bypass
 // markers → Set of damage types to un-resist.

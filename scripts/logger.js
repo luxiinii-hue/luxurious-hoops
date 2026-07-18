@@ -6,7 +6,7 @@
 // will stay always-on for boot-time entries that fire before settings
 // register.
 
-const PREFIX = "hoop-effects";
+const PREFIX = "luxurious-hoops";
 
 export function logRaw(context, data) {
   if (data !== undefined) console.log(`${PREFIX} | ${context}`, data);

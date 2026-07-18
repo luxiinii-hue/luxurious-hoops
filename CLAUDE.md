@@ -1,4 +1,6 @@
-# Hoop Effects — module guide
+# Luxurious Hoops — module guide
+
+**Renamed from `hoop-effects` in v0.4.1** (branding alignment with luxurious-summons). Module id / install path / flag scope / console prefix / marker protocol all use `luxurious-hoops`; INTERNAL namespaces deliberately keep the old prefix (CSS `.hoop-*` classes, `HOOP_EFFECTS.*` i18n keys, app element ids, `options._hoopEffects` tag, sheet-tab `data-tab="hoop-effects"`) — renaming those is churn with zero user-visible payoff. Flags/settings written under the old id are orphaned (no deployed worlds existed at rename time); installers must DELETE any old `Data/modules/hoop-effects/` folder or both modules will load and double-fire. The dev folder is still `modules/hoop-effects/` until renamed.
 
 Conditional rule engine for D&D 5e in Foundry V13. Each rule is a JSON object; a stateless interpreter dispatches matching rules to Foundry hooks via a `match: []` AND-list + `do: []` effect pipeline. Long-term goal: subsume most Midi-QOL flag-based damage modifiers behind a unified authoring UI while coexisting with Midi.
 
@@ -25,7 +27,7 @@ Rules live as JSON in `scripts/rules/*.json`. Engine loads them at `ready`, inde
 scripts/                                     (module root in this repo)
 ├── main.js                                  init/setup/ready wiring, scene-control button, BUILT_IN_RULE_IDS array, openOverview(actorId)
 ├── settings.js                              MODULE_ID + SETTING_KEYS + registerAll()
-├── logger.js                                tagged `hoop-effects | ctx` console
+├── logger.js                                tagged `luxurious-hoops | ctx` console
 ├── engine/
 │   ├── parameters.js                          pure: @path / {name} / {calc:...} substitution
 │   ├── actor-lookups.js                       pure: class / subclass / ranged-weapon / heavy-armor lookups
@@ -156,12 +158,12 @@ Midi v13+ uses `MIXED` libWrapper wrappers, so native `dnd5e.*` hooks still fire
 
 | Data | Location | Writer |
 |---|---|---|
-| Rule library | World setting `hoop-effects.library` | GM |
-| Actor subscriptions (linked) | `actor.flags.hoop-effects.subscriptions` | GM or owner |
-| Actor subscriptions (unlinked) | `token.delta.flags.hoop-effects.subscriptions` | GM |
-| Item subscriptions | `item.flags.hoop-effects.subscriptions` | GM or owner |
-| Cooldown state | `actor.flags.hoop-effects.cooldowns` | Engine (rolling client, serialized queue) |
-| Target marks (attacker-side) | `actor.flags.hoop-effects.marks` | Engine (rolling client, serialized queue) |
+| Rule library | World setting `luxurious-hoops.library` | GM |
+| Actor subscriptions (linked) | `actor.flags.luxurious-hoops.subscriptions` | GM or owner |
+| Actor subscriptions (unlinked) | `token.delta.flags.luxurious-hoops.subscriptions` | GM |
+| Item subscriptions | `item.flags.luxurious-hoops.subscriptions` | GM or owner |
+| Cooldown state | `actor.flags.luxurious-hoops.cooldowns` | Engine (rolling client, serialized queue) |
+| Target marks (attacker-side) | `actor.flags.luxurious-hoops.marks` | Engine (rolling client, serialized queue) |
 
 ```js
 // Subscription shape
@@ -182,7 +184,7 @@ Midi v13+ uses `MIXED` libWrapper wrappers, so native `dnd5e.*` hooks still fire
 
 ## Scene-control button
 
-Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 polish = custom sword-with-star SVG asset). Both `onClick` and `onChange` fire `openOverview()`, which reuses an open OverviewApp via `foundry.applications.instances` lookup before creating one.
+Group `luxurious-hoops`, tool `luxurious-hoops-open`, icon `fa-solid fa-khanda` (v1 polish = custom sword-with-star SVG asset). Both `onClick` and `onChange` fire `openOverview()`, which reuses an open OverviewApp via `foundry.applications.instances` lookup before creating one.
 
 ## Current state
 
@@ -205,11 +207,18 @@ Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 po
 - ✅ v0.4.0 phase 5 — five rules: hunters-mark, hex (native-status readers), hexblades-curse (3 parts, legacy XGE), vex-mastery (2 parts), colossus-slayer.
 - ✅ v0.4.0 phase 6 — Elemental Adept resistance bypass: `bypass-resistance` marker into roll `options.properties` (message round-trip source-verified) + ambient defender-side `preCalculateDamage` handler → `options.ignore.resistance`. Hoop's FIRST subscription-less handler.
 - ✅ v0.4.0 phase 7 — P8 library browser in-place: pure `ui/library-view.js` view-model (derived grouping, party eligibility, filter) + Overview library panel rework (search, groups, richer cards, Subscribe-via-actor-picker).
+- ✅ v0.4.1 — first-live-feedback fixes + rename: module id `hoop-effects` → `luxurious-hoops`; `Roll.validate` guard on damage/attack part pushes (a rejected part is skipped+warned instead of aborting the whole roll — the v0.2.x failure mode can no longer come from us); chat-card dedupe window (Ready Set Roll re-triggers the damage build on every message render — chat log AND notification toast — which double-posted cards); sign-aware damage-part rendering (CHA mod −1 rendered "+-1").
 - ⏳ v0.4 deferred → v0.5: Sap / Slow / Topple / Push / Graze (enemy-side rolls, target AEs, saves, miss detection — need the socketlib/Midi-workflow slice), Hexblade's Curse heal-on-kill (death detection), per-target fan-out (B9).
 - ⏳ v0.5 (roadmap): resource pools (B8), pre/post-roll choice modals (B11/B5), Graze + Overchannel (B10 Midi workflow read + socketlib popup).
 - 📋 Roadmap: `docs/2026-05-14-effects-and-presentation-roadmap.md` — tier 1/2/3 capability map + presentation surface inventory + v0.3 → v1.0 build order
 
-235 unit tests passing (`npm test`). Current build: `dist/hoop-effects-0.4.0.zip` (NOT live-verified — neither was v0.3.0; the v0.3.0 and v0.4.0 checklists below are both awaiting their first live pass).
+240 unit tests passing (`npm test`). Current build: `dist/luxurious-hoops-0.4.1.zip` (first live feedback arrived on v0.4.0 — see tripwire 13; the v0.3.0 and v0.4.0 checklists below still need their systematic pass, plus the v0.4.1 regression items).
+
+### v0.4.1 regression items (first-live-feedback fixes)
+
+- [ ] **Damage roll survives rule fire**: Genie's Wrath fires AND the weapon/spell damage total posts. If damage still vanishes, check the console: a `luxurious-hoops | effect.damage-part-rejected` warn means our part was refused by the parser (report the logged part string); NO such warn + a PEG SyntaxError means the broken part comes from item data or another module, not us (tripwire 13).
+- [ ] **Single card per fire**: one Genie's Wrath card per attack under Ready Set Roll (was two — `postFiredCard.deduped` log confirms suppression).
+- [ ] **Negative modifiers render correctly**: a negative CHA/CON tier shows "-1 fire damage", not "+-1".
 
 ## Open tripwires (verify in live Foundry before assuming)
 
@@ -228,18 +237,19 @@ Group `hoop-effects`, tool `hoop-effects-open`, icon `fa-solid fa-khanda` (v1 po
 10. **Hunter's Mark / Hex depend on the status actually landing on the target.** dnd5e's apply-effect flow requires ownership/GM; production relies on Midi relaying it. If these rules "mysteriously never match", read the per-target probes in `runRule.eval` (`contextProbe.targets[].statuses`) — an empty statuses array means the spell's effect was never applied to the target (player workflow or Midi effect-application settings), not an engine bug.
 11. **Mark-expiry edges under GM combat-tracker surgery.** Liveness reads the CURRENT turn order, so initiative reorders self-correct. But a GM REWINDING the round/turn can resurrect an expired-but-unpruned mark (round drops back below expiryRound → live again), while an already-pruned mark stays gone — asymmetric by design (prune is destructive hygiene; lazy check is the correctness mechanism). Don't chase phantom "mark came back" reports without checking for a tracker rewind.
 12. **EA resistance-bypass is verified for dnd5e's OWN damage-application paths only.** Midi's auto-apply builds its damage details in its workflow; whether `damages[].properties` still carries the marker there is live-only. Diagnostic: `ambient.resistance-bypass` log on the applying client — if it never fires under Midi auto-apply but fires via the chat-card apply button, Midi's path drops properties and the bypass needs a Midi-specific adapter (v0.5).
-13. **dnd5e 5.x `rolls[].parts` are STRINGS, not objects.** The `dnd5e.preRollDamage` hook config has `rolls[i].parts: string[]`. Each entry is a Foundry Roll formula like `"1d8"` or `"@mod"`, and the damage TYPE is encoded inline as bracket-flavor: `"1d6[fire]"`, `"@abilities.cha.mod[radiant]"` (per the dnd5e wiki Active-Effect-Guide examples — same format as `system.bonuses.mwak.damage`). dnd5e's `DamageRoll.buildConfigure` maps over `parts` and calls `new DamageRoll(formula)` per entry. **Pushing an object into `parts` is fatal** — dnd5e doesn't extract `.formula` from it; it stringifies via template/coercion and gets `"[object Object]"`, which fails Foundry's PEG roll parser on the leading `"["` and silently aborts the entire activity's damage flow (no roll output, no chat message, no error chain visible to the user). v0.2.0–v0.2.2 had this bug — every fire of Genie's Wrath was killing the weapon damage roll, but the rule's gate-passing log + chat-card emission still ran, masking the real failure. **For multi-term formulas, wrap in parens** so flavor applies to the whole expression: `1d6 + 2[fire]` flavors only `2`; `(1d6 + 2)[fire]` flavors the sum. v0.2.3 in `engine/effects.js add-damage-part` does the wrap conditionally on `/[+\-*/\s]/`.
+13. **Ready Set Roll (ready-set-roll-5e) is live in the user's test world — an environment this module never assumed** (production planning assumed Midi-QOL). Facts from the first live pass (v0.4.0): RSR auto-rolls attack+damage by calling the normal `activity.rollAttack/rollDamage` with `{configure:false}` during MESSAGE RENDERING — and a message renders more than once (chat log + notification toast), so the entire preRollDamage pipeline fires per render. Consequences: (a) cards double-post without the v0.4.1 dedupe window; (b) cooldown messageId reroll-semantics correctly prevent double consumption; (c) any parser-invalid damage part kills RSR's damage injection silently (no damage shown at all). A live PEG SyntaxError (`... but "[" found`) was observed with the "[" at OPERAND-start position — the `[object Object]` signature, NOT the mid-term flavor position `6[fire]` would produce; our pushes are string-typed and unit-locked, so the prime suspect is item data or another module (luxurious-summons stat blocks are documented to carry roll-breaking refs). The v0.4.1 `Roll.validate` guard settles attribution: if a damage roll dies with a parser error and no `effect.damage-part-rejected` warn preceded it, the bad part is NOT ours. Also unverified: RSR's `chat.js _injectAttackRoll` crashed on `getAssociatedActor()` returning undefined — origin unclear (possibly a summon token message), watch whether it correlates with our cards.
+14. **dnd5e 5.x `rolls[].parts` are STRINGS, not objects.** The `dnd5e.preRollDamage` hook config has `rolls[i].parts: string[]`. Each entry is a Foundry Roll formula like `"1d8"` or `"@mod"`, and the damage TYPE is encoded inline as bracket-flavor: `"1d6[fire]"`, `"@abilities.cha.mod[radiant]"` (per the dnd5e wiki Active-Effect-Guide examples — same format as `system.bonuses.mwak.damage`). dnd5e's `DamageRoll.buildConfigure` maps over `parts` and calls `new DamageRoll(formula)` per entry. **Pushing an object into `parts` is fatal** — dnd5e doesn't extract `.formula` from it; it stringifies via template/coercion and gets `"[object Object]"`, which fails Foundry's PEG roll parser on the leading `"["` and silently aborts the entire activity's damage flow (no roll output, no chat message, no error chain visible to the user). v0.2.0–v0.2.2 had this bug — every fire of Genie's Wrath was killing the weapon damage roll, but the rule's gate-passing log + chat-card emission still ran, masking the real failure. **For multi-term formulas, wrap in parens** so flavor applies to the whole expression: `1d6 + 2[fire]` flavors only `2`; `(1d6 + 2)[fire]` flavors the sum. v0.2.3 in `engine/effects.js add-damage-part` does the wrap conditionally on `/[+\-*/\s]/`.
 
 ## Verification (boot log)
 
 Post-install F12 console should show, in order:
 ```
-hoop-effects | module load    { time }
-hoop-effects | init           { foundryVersion: "13.351", systemId: "dnd5e", systemVersion: "5.2.1" }
-hoop-effects | setup          { midiActive: true, socketlibActive: true, daeActive: true }
-hoop-effects | ready          { user, isGM }
-hoop-effects | rule-loader.disk-loaded   { count: 14, ids: [...] }
-hoop-effects | dispatch.install          { ruleCount: 14, hooks: ["dnd5e.preRollAttack","dnd5e.preRollDamage","dnd5e.postDamageRollConfiguration","dnd5e.preCalculateDamage","dnd5e.postUseActivity"] }
+luxurious-hoops | module load    { time }
+luxurious-hoops | init           { foundryVersion: "13.351", systemId: "dnd5e", systemVersion: "5.2.1" }
+luxurious-hoops | setup          { midiActive: true, socketlibActive: true, daeActive: true }
+luxurious-hoops | ready          { user, isGM }
+luxurious-hoops | rule-loader.disk-loaded   { count: 14, ids: [...] }
+luxurious-hoops | dispatch.install          { ruleCount: 14, hooks: ["dnd5e.preRollAttack","dnd5e.preRollDamage","dnd5e.postDamageRollConfiguration","dnd5e.preCalculateDamage","dnd5e.postUseActivity"] }
 ```
 
 (The ambient resistance-bypass handler registers on `dnd5e.preCalculateDamage` regardless of the hook index — it logs only when a marker is present.)

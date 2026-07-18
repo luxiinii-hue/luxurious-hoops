@@ -68,7 +68,10 @@ function renderStepText(step, actor, parameters) {
     const formula = substituteAll(step.formula, actor, parameters);
     // Untyped parts inherit the weapon's damage type — no "undefined".
     const type = step.type ? substituteAll(step.type, actor, parameters) : null;
-    return type ? `+${formula} ${type} damage` : `+${formula} damage`;
+    // Sign-aware: a negative resolved value (CHA mod -1) must not
+    // render as "+-1" (live-observed on the WL14 preview tier).
+    const sign = /^-/.test(String(formula)) ? "" : "+";
+    return type ? `${sign}${formula} ${type} damage` : `${sign}${formula} damage`;
   }
   if (step.kind === "add-attack-bonus") {
     const formula = substituteAll(step.formula, actor, parameters);

@@ -711,9 +711,38 @@ async function resetActorCooldowns(actor, keys) {
 // numeric side-effects. Persistent (unlike the previous toast) and
 // public so all clients see effects firing at the table.
 
+// Card dedupe. Ready Set Roll (and any module that re-triggers the
+// damage build during message rendering) can run the whole
+// preRollDamage pipeline more than once for a single activity use —
+// live-observed: the usage message renders once for the chat log and
+// once for the notification toast, RSR re-rolls damage on each render,
+// and hoop fired twice. Cooldown STATE already dedupes via messageId
+// reroll semantics; the CARD needs its own guard or it posts once per
+// rebuild. The damage config in those rebuilds carries no message id,
+// so dedupe on identical (rule, subscription, ledger) within a short
+// window instead.
+const _recentCards = new Map();
+const CARD_DEDUPE_MS = 3000;
+export function shouldPostCard(rule, subscription, ledger, now = Date.now()) {
+  const key = `${rule?.id}:${subscription?.subscriptionId}:${JSON.stringify(ledger ?? [])}`;
+  for (const [k, t] of _recentCards) {
+    if (now - t > CARD_DEDUPE_MS) _recentCards.delete(k);
+  }
+  if (_recentCards.has(key)) return false;
+  _recentCards.set(key, now);
+  return true;
+}
+
 async function postFiredCard(rule, subscription, actor, ledger) {
   const html = renderLedgerListHTML(ledger);
   if (!html) return;  // all-suppressed ledger -> no card (e.g. cooldown-only rules)
+  if (!shouldPostCard(rule, subscription, ledger)) {
+    log("postFiredCard.deduped", {
+      ruleId: rule.id,
+      subscriptionId: subscription?.subscriptionId,
+    });
+    return;
+  }
 
   const displayName = renderRuleDisplayName(rule, subscription?.parameters);
   const heading = game.i18n?.format
@@ -737,7 +766,7 @@ async function postFiredCard(rule, subscription, actor, ledger) {
       style: CONST.CHAT_MESSAGE_STYLES?.OTHER ?? 0,
       content,
       flags: {
-        "hoop-effects": {
+        [MODULE_ID]: {
           ruleId: rule.id,
           subscriptionId: subscription?.subscriptionId,
           ledger,
