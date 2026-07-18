@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeTargets, snapshotCombat } from "../scripts/engine/dispatch.js";
+
+test("normalizeTargets: token placeables -> plain target records", () => {
+  const token = {
+    name: "Gob",
+    document: { uuid: "Scene.s.Token.t1" },
+    actor: { uuid: "Scene.s.Token.t1.Actor.a1", name: "Goblin" },
+  };
+  const [rec] = normalizeTargets([token]);
+  assert.equal(rec.name, "Gob");
+  assert.equal(rec.tokenUuid, "Scene.s.Token.t1");
+  assert.equal(rec.actorUuid, "Scene.s.Token.t1.Actor.a1");
+  assert.equal(rec.token, token);
+  assert.equal(rec.actor, token.actor);
+});
+
+test("normalizeTargets: tolerates null input, empty sets, and actor-less tokens", () => {
+  assert.deepEqual(normalizeTargets(null), []);
+  assert.deepEqual(normalizeTargets([]), []);
+  assert.deepEqual(normalizeTargets(new Set()), []);
+  const [bare] = normalizeTargets([{ name: "X", document: { uuid: "T.u" } }]);
+  assert.equal(bare.actorUuid, null);
+  assert.equal(bare.tokenUuid, "T.u");
+});
+
+test("normalizeTargets: falls back to a token document's own uuid", () => {
+  const [rec] = normalizeTargets([{ name: "D", uuid: "Scene.s.Token.t2" }]);
+  assert.equal(rec.tokenUuid, "Scene.s.Token.t2");
+});
+
+test("snapshotCombat: plain-data snapshot with combatant/actor ids", () => {
+  const combat = {
+    id: "c1", round: 2, turn: 1,
+    turns: [
+      { id: "cb1", actorId: "a1" },
+      { id: "cb2", actor: { id: "a2" } },
+    ],
+  };
+  assert.deepEqual(snapshotCombat(combat), {
+    id: "c1", round: 2, turn: 1,
+    turns: [
+      { combatantId: "cb1", actorId: "a1" },
+      { combatantId: "cb2", actorId: "a2" },
+    ],
+  });
+});
+
+test("snapshotCombat: null combat -> null; missing fields default", () => {
+  assert.equal(snapshotCombat(null), null);
+  assert.deepEqual(snapshotCombat({ id: "c2" }), { id: "c2", round: 0, turn: 0, turns: [] });
+});

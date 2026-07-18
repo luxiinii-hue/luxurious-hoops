@@ -74,8 +74,33 @@ const CONTEXT_BUILDERS = {
       weapon: item?.type === "weapon" ? item : null,
       config,
       dialog,
+      targets: currentTargets(),
       messageId: null,         // attack hasn't produced a message yet
       attackResult: "pending",
+    };
+  },
+
+  // Fires after an activity's use completes (dialog not cancelled).
+  // Signature verified at dnd5e release-5.2.1: (activity, usageConfig,
+  // results), where results.message is the created usage chat message —
+  // a ChatMessage document, or plain message-config data when creation
+  // was suppressed. Used by rules that react to a feature being
+  // ACTIVATED rather than to a roll (Hexblade's Curse applying its
+  // curse on feat use).
+  "dnd5e.postUseActivity": (args, base) => {
+    const [activity, usageConfig, results] = args;
+    const item = activity?.item;
+    return {
+      ...base,
+      actor: activity?.actor,
+      activity,
+      weapon: item?.type === "weapon" ? item : null,
+      config: null,
+      usageConfig,
+      targets: currentTargets(),
+      spellLevel: item?.type === "spell" ? item?.system?.level : undefined,
+      messageId: results?.message?.id ?? results?.message?.data?._id ?? null,
+      attackResult: null,
     };
   },
 
@@ -97,6 +122,10 @@ const CONTEXT_BUILDERS = {
       activity: null,
       weapon: null,
       config: null,
+      // Deliberately NO targets: this hook runs on the DEFENDER's
+      // damage application (often on the GM client) — game.user.targets
+      // there has nothing to do with the original attack.
+      targets: null,
       messageId: null,
       attackResult: null,
     };
@@ -144,9 +173,45 @@ function damageCtxFromConfig(config, base) {
     weapon: item?.type === "weapon" ? item : null,
     config,
     spellLevel,
+    targets: currentTargets(),
     messageId: config?.messageId ?? config?.message?.id ?? null,
     attackResult: isAttackBased ? "hit" : null,
   };
+}
+
+// ---- Target + combat threading ----------------------------------------
+
+// Pure: normalises an iterable of Foundry Token placeables into plain
+// target records for matchers/appliers. Exported for tests.
+export function normalizeTargets(tokens) {
+  const out = [];
+  for (const token of tokens ?? []) {
+    if (!token) continue;
+    const actor = token.actor ?? null;
+    out.push({
+      token,
+      actor,
+      name: token.name ?? actor?.name ?? null,
+      tokenUuid: token.document?.uuid ?? token.uuid ?? null,
+      actorUuid: actor?.uuid ?? null,
+    });
+  }
+  return out;
+}
+
+// The only live target source at attack/damage hook time in dnd5e 5.2.1
+// is game.user.targets on the ROLLING client (verified at the tag —
+// message flags get target descriptors only after message creation).
+// Known approximation: targets can change between the attack roll and
+// the damage roll, and a stale extra target makes "some target matches"
+// fire for the whole roll. Per-target fan-out is roadmap B9.
+function currentTargets() {
+  try {
+    return normalizeTargets(game?.user?.targets ?? []);
+  } catch (e) {
+    warn("currentTargets", e);
+    return [];
+  }
 }
 
 function buildContextForHook(hookName, hookArgs, baseCtx) {
@@ -348,7 +413,7 @@ function runRule(rule, part, partIndex, hookName, hookArgs) {
   // Resolve the affected actor with a probe context — every per-hook
   // builder puts `actor` in the same field.
   const probeCtx = buildContextForHook(hookName, hookArgs, {
-    rule, subscription: null, cooldownState: {},
+    rule, subscription: null, cooldownState: {}, markState: {}, combat: null,
   });
   const actor = probeCtx.actor;
   if (!actor) {
@@ -374,6 +439,8 @@ function runRule(rule, part, partIndex, hookName, hookArgs) {
   }
 
   const cooldownState = getCooldownState(actor);
+  const markState = getMarkState(actor);
+  const combat = snapshotCombat(game?.combat ?? null);
 
   log("runRule.dispatch", {
     hook: hookName,
@@ -386,7 +453,7 @@ function runRule(rule, part, partIndex, hookName, hookArgs) {
   const dispatchSideEffects = [];
   for (const subscription of subscriptions) {
     const ctx = buildContextForHook(hookName, hookArgs, {
-      rule, subscription, cooldownState,
+      rule, subscription, cooldownState, markState, combat,
     });
     const matchResult = evaluateWithDetail(part.match, ctx);
     log("runRule.eval", {
@@ -407,6 +474,18 @@ function runRule(rule, part, partIndex, hookName, hookArgs) {
         attackResult: ctx.attackResult,
         spellLevel: ctx.spellLevel,
         cooldownState: ctx.cooldownState,
+        markState: ctx.markState,
+        // Per-target probes: when Hunter's Mark / Hex "mysteriously"
+        // don't fire, the first question is whether the status ever
+        // landed on the target — answer it from the log, not a debugger.
+        targets: (ctx.targets ?? []).map(t => ({
+          name: t.name,
+          tokenUuid: t.tokenUuid,
+          statuses: t.actor?.statuses ? Array.from(t.actor.statuses) : null,
+          hp: t.actor?.system?.attributes?.hp
+            ? { value: t.actor.system.attributes.hp.value, max: t.actor.system.attributes.hp.max }
+            : null,
+        })),
       },
     });
     if (!matchResult.matched) continue;

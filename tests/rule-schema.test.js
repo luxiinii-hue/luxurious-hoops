@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { validate } from "../scripts/engine/rule-loader.js";
+import { validate, ruleParts } from "../scripts/engine/rule-loader.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RULES_DIR = join(__dirname, "..", "scripts", "rules");
@@ -45,14 +45,17 @@ test("rule schema: each rule references a known hook", () => {
     "dnd5e.postDamageRollConfiguration",
     "dnd5e.preCalculateDamage",
     "dnd5e.preUseActivity",
+    "dnd5e.postUseActivity",
     "midi-qol.RollComplete",
   ]);
   for (const file of ruleFiles) {
     const rule = JSON.parse(readFileSync(join(RULES_DIR, file), "utf8"));
-    assert.ok(
-      knownHooks.has(rule.on.hook),
-      `rule ${rule.id}: on.hook "${rule.on.hook}" is not in the known set`
-    );
+    for (const part of ruleParts(rule)) {
+      assert.ok(
+        knownHooks.has(part.on?.hook),
+        `rule ${rule.id}: on.hook "${part.on?.hook}" is not in the known set`
+      );
+    }
   }
 });
 
