@@ -4,6 +4,7 @@ import {
   validate,
   merge,
   indexByHook,
+  ruleParts,
   REQUIRED_RULE_FIELDS,
 } from "../scripts/engine/rule-loader.js";
 
@@ -54,6 +55,59 @@ test("validate: parameters array constraint when present", () => {
   assert.equal(validate({ ...goodRule, parameters: [] }).ok, true);
 });
 
+const goodPartsRule = {
+  id: "multi-rule",
+  schemaVersion: 1,
+  name: "Multi",
+  parts: [
+    { on: { hook: "dnd5e.postUseActivity" }, match: [], do: [] },
+    { on: { hook: "dnd5e.preRollAttack" }, match: [], do: [] },
+  ],
+};
+
+test("validate: passes for multi-part shape", () => {
+  const { ok, errors } = validate(goodPartsRule);
+  assert.equal(ok, true, errors.join(", "));
+});
+
+test("validate: rejects a rule with both top-level on/match/do and parts", () => {
+  const { ok, errors } = validate({ ...goodRule, parts: goodPartsRule.parts });
+  assert.equal(ok, false);
+  assert.ok(errors.some(e => e.includes("not both")));
+});
+
+test("validate: rejects empty or non-array parts", () => {
+  assert.equal(validate({ id: "x", schemaVersion: 1, name: "X", parts: [] }).ok, false);
+  assert.equal(validate({ id: "x", schemaVersion: 1, name: "X", parts: "nope" }).ok, false);
+});
+
+test("validate: part errors are prefixed with the part index", () => {
+  const r = {
+    id: "x", schemaVersion: 1, name: "X",
+    parts: [
+      { on: { hook: "dnd5e.preRollAttack" }, match: [], do: [] },
+      { on: {}, match: "nope", do: [] },
+    ],
+  };
+  const { ok, errors } = validate(r);
+  assert.equal(ok, false);
+  assert.ok(errors.some(e => e.includes("parts[1].on.hook")));
+  assert.ok(errors.some(e => e.includes("parts[1].match")));
+});
+
+test("ruleParts: legacy rule views as a single part without mutating the rule", () => {
+  const parts = ruleParts(goodRule);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].on, goodRule.on);
+  assert.equal(parts[0].match, goodRule.match);
+  assert.equal(parts[0].do, goodRule.do);
+  assert.equal(goodRule.parts, undefined);
+});
+
+test("ruleParts: multi-part rule returns its parts array as-is", () => {
+  assert.equal(ruleParts(goodPartsRule), goodPartsRule.parts);
+});
+
 test("merge: built-in only", () => {
   const out = merge({ a: { id: "a" } }, {});
   assert.deepEqual(Object.keys(out), ["a"]);
@@ -76,15 +130,37 @@ test("merge: tolerates null inputs", () => {
   assert.deepEqual(Object.keys(merge({ a: { id: "a" } }, null)), ["a"]);
 });
 
-test("indexByHook: groups rule IDs by hook name", () => {
+test("indexByHook: groups {ruleId, partIndex} entries by hook name", () => {
   const lib = {
     a: { id: "a", on: { hook: "X" } },
     b: { id: "b", on: { hook: "X" } },
     c: { id: "c", on: { hook: "Y" } },
   };
   const idx = indexByHook(lib);
-  assert.deepEqual(idx.X.sort(), ["a", "b"]);
-  assert.deepEqual(idx.Y, ["c"]);
+  assert.deepEqual(idx.X, [
+    { ruleId: "a", partIndex: 0 },
+    { ruleId: "b", partIndex: 0 },
+  ]);
+  assert.deepEqual(idx.Y, [{ ruleId: "c", partIndex: 0 }]);
+});
+
+test("indexByHook: multi-part rule indexes each part under its own hook", () => {
+  const lib = {
+    m: {
+      id: "m",
+      parts: [
+        { on: { hook: "X" }, match: [], do: [] },
+        { on: { hook: "Y" }, match: [], do: [] },
+        { on: { hook: "X" }, match: [], do: [] },
+      ],
+    },
+  };
+  const idx = indexByHook(lib);
+  assert.deepEqual(idx.X, [
+    { ruleId: "m", partIndex: 0 },
+    { ruleId: "m", partIndex: 2 },
+  ]);
+  assert.deepEqual(idx.Y, [{ ruleId: "m", partIndex: 1 }]);
 });
 
 test("indexByHook: skips rules without on.hook", () => {

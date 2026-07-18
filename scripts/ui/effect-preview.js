@@ -17,16 +17,18 @@ import { cooldownKeyToLabel } from "../storage/effect-labels.js";
 import { substituteAll } from "../engine/parameters.js";
 import { isAvailable } from "../engine/cooldowns.js";
 import { actorHasClassAtLevel } from "../engine/actor-lookups.js";
+import { ruleParts } from "../engine/rule-loader.js";
 
 export function buildEffectPreview({ rule, actor, parameters, cooldownState, subscriptionId }) {
-  const cooldownKey = findCooldownKey(rule);
+  const parts = ruleParts(rule);
+  const cooldownKey = findCooldownKey(parts);
   const prefix = cooldownKey ? cooldownKeyToLabel(cooldownKey) : "";
   const isOnCooldown = cooldownKey
     ? !isAvailable(cooldownState, subscriptionId, cooldownKey, null)
     : false;
 
   const items = [];
-  for (const step of rule.do ?? []) {
+  for (const step of parts.flatMap(p => p?.do ?? [])) {
     const item = renderStep(step, actor, parameters);
     if (item) items.push(item);
   }
@@ -34,11 +36,18 @@ export function buildEffectPreview({ rule, actor, parameters, cooldownState, sub
   return { prefix, items, isOnCooldown };
 }
 
-function findCooldownKey(rule) {
-  const gate = (rule.match ?? []).find(m =>
-    m?.type === "gate" && m?.kind === "cooldown-available"
-  );
-  return gate?.key ?? null;
+// Scans ALL parts' match lists — a multi-part rule's cooldown gate may
+// live on a part other than the first (Hexblade's Curse gates the
+// apply-part only). Missing that would leave the sheet-tab / tracker
+// badge stuck on "no cooldown" for such rules.
+function findCooldownKey(parts) {
+  for (const part of parts) {
+    const gate = (part?.match ?? []).find(m =>
+      m?.type === "gate" && m?.kind === "cooldown-available"
+    );
+    if (gate?.key) return gate.key;
+  }
+  return null;
 }
 
 function renderStep(step, actor, parameters) {

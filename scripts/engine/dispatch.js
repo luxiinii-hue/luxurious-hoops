@@ -17,7 +17,7 @@
 import { log, warn } from "../logger.js";
 import { evaluate } from "./match.js";
 import { applyPipeline } from "./effects.js";
-import { indexByHook } from "./rule-loader.js";
+import { indexByHook, ruleParts } from "./rule-loader.js";
 import {
   resetForKeys,
   periodToKeys,
@@ -251,24 +251,30 @@ async function applyHookSideEffects(actor, sideEffects) {
 // ---- Dispatch loop ----------------------------------------------------
 
 function dispatchHook(hookName, hookArgs) {
-  const ruleIds = _hookIndex[hookName];
-  if (!ruleIds || ruleIds.length === 0) return;
+  const entries = _hookIndex[hookName];
+  if (!entries || entries.length === 0) return;
 
   // Entry log so "did the hook even fire" is unambiguous in console.
-  log("dispatchHook.fire", { hook: hookName, ruleIdCount: ruleIds.length, ruleIds });
+  log("dispatchHook.fire", {
+    hook: hookName,
+    entryCount: entries.length,
+    entries: entries.map(e => `${e.ruleId}#${e.partIndex}`),
+  });
 
-  for (const ruleId of ruleIds) {
+  for (const { ruleId, partIndex } of entries) {
     const rule = _library[ruleId];
     if (!rule) continue;
+    const part = ruleParts(rule)[partIndex];
+    if (!part) continue;
     try {
-      runRule(rule, hookName, hookArgs);
+      runRule(rule, part, partIndex, hookName, hookArgs);
     } catch (e) {
-      warn(`runRule:${ruleId}`, e);
+      warn(`runRule:${ruleId}#${partIndex}`, e);
     }
   }
 }
 
-function runRule(rule, hookName, hookArgs) {
+function runRule(rule, part, partIndex, hookName, hookArgs) {
   // Resolve the affected actor with a probe context — every per-hook
   // builder puts `actor` in the same field.
   const probeCtx = buildContextForHook(hookName, hookArgs, {
@@ -279,6 +285,7 @@ function runRule(rule, hookName, hookArgs) {
     log("runRule.no-actor", {
       hook: hookName,
       ruleId: rule.id,
+      partIndex,
       hookArgsShape: hookArgs?.map?.(a => a?.constructor?.name ?? typeof a),
     });
     return;
@@ -289,6 +296,7 @@ function runRule(rule, hookName, hookArgs) {
     log("runRule.no-subscription", {
       hook: hookName,
       ruleId: rule.id,
+      partIndex,
       actor: actor.name,
       actorId: actor.id,
     });
@@ -300,6 +308,7 @@ function runRule(rule, hookName, hookArgs) {
   log("runRule.dispatch", {
     hook: hookName,
     ruleId: rule.id,
+    partIndex,
     actor: actor.name,
     subscriptionCount: subscriptions.length,
   });
@@ -309,10 +318,11 @@ function runRule(rule, hookName, hookArgs) {
     const ctx = buildContextForHook(hookName, hookArgs, {
       rule, subscription, cooldownState,
     });
-    const matchResult = evaluateWithDetail(rule.match, ctx);
+    const matchResult = evaluateWithDetail(part.match, ctx);
     log("runRule.eval", {
       hook: hookName,
       ruleId: rule.id,
+      partIndex,
       subscriptionId: subscription.subscriptionId,
       matched: matchResult.matched,
       firstFailedAt: matchResult.firstFailedAt,
@@ -331,10 +341,11 @@ function runRule(rule, hookName, hookArgs) {
     });
     if (!matchResult.matched) continue;
 
-    const partial = applyPipeline(rule.do, ctx);
+    const partial = applyPipeline(part.do, ctx);
     log("runRule.applied", {
       hook: hookName,
       ruleId: rule.id,
+      partIndex,
       subscriptionId: subscription.subscriptionId,
       dispatchCount: partial.dispatch.length,
       ledgerCount: partial.ledger.length,

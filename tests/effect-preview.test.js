@@ -5,7 +5,7 @@ import { buildEffectPreview } from "../scripts/ui/effect-preview.js";
 const wrathRule = {
   id: "genies-wrath",
   match: [
-    { type: "trigger", kind: "attack-hit", targetScope: "per-roll" },
+    { type: "trigger", kind: "attack-hit" },
     { type: "gate", kind: "cooldown-available", key: "once-per-turn" },
   ],
   do: [
@@ -104,6 +104,45 @@ test("buildEffectPreview: rule with no cooldown gate -> prefix empty, isOnCooldo
   assert.equal(preview.prefix, "");
   assert.equal(preview.isOnCooldown, false);
   assert.deepEqual(preview.items, [{ text: "Crit on 19+", active: true }]);
+});
+
+test("buildEffectPreview: multi-part rule aggregates do[] and finds the gate on any part", () => {
+  const multiRule = {
+    id: "hexblades-curse-fixture",
+    parts: [
+      {
+        on: { hook: "dnd5e.postUseActivity" },
+        match: [{ type: "gate", kind: "cooldown-available", key: "once-per-short-rest" }],
+        do: [{ kind: "consume-cooldown", key: "once-per-short-rest" }],
+      },
+      {
+        on: { hook: "dnd5e.preRollAttack" },
+        match: [],
+        do: [{ kind: "crit-threshold", value: 19 }],
+      },
+      {
+        on: { hook: "dnd5e.preRollDamage" },
+        match: [],
+        do: [{ kind: "add-damage-part", formula: "@attributes.prof", type: "force" }],
+      },
+    ],
+  };
+  const preview = buildEffectPreview({
+    rule: multiRule, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "sub-9",
+  });
+  assert.equal(preview.prefix, "Once/short rest");
+  assert.equal(preview.isOnCooldown, false);
+  assert.deepEqual(preview.items, [
+    { text: "Crit on 19+", active: true },
+    { text: "+3 force damage", active: true },
+  ]);
+
+  const consumed = buildEffectPreview({
+    rule: multiRule, actor: mkActor(), parameters: {},
+    cooldownState: { "sub-9": { "once-per-short-rest": { messageId: null, consumedAt: 1 } } },
+    subscriptionId: "sub-9",
+  });
+  assert.equal(consumed.isOnCooldown, true);
 });
 
 test("buildEffectPreview: dice-floor rule renders correctly", () => {
