@@ -1,0 +1,22 @@
+{
+  "id": "innate-sorcery-advantage",
+  "schemaVersion": 1,
+  "name": "Innate Sorcery (advantage)",
+  "description": "While your Innate Sorcery is active, you have Advantage on the attack rolls of Sorcerer spells you cast. USE THE FEATURE FIRST: activating Innate Sorcery from your sheet applies its Active Effect to you — dnd5e automates the +1 spell save DC through that effect but explicitly does NOT automate the attack-roll advantage (the system's own Foundry Note says so); this rule fills that gap by pre-selecting Advantage on spell attack rolls while the effect is on you. Caveats: any spell attack you make while the effect is active gets the advantage (a multiclass character's non-sorcerer spells are not distinguished), and Foundry does not auto-expire timed effects — remove the effect when the minute ends unless an effect-expiry module handles it.",
+  "displayName": "Innate Sorcery (advantage)",
+  "source": { "type": "class-feature", "citation": "PHB 2024 — Sorcerer 1, Innate Sorcery" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollAttack", "phase": "pre" },
+  "match": [
+    { "type": "condition", "kind": "attack-classification", "value": "spell" },
+    { "type": "condition", "kind": "self-has-effect-named", "value": "Innate Sorcery" },
+    { "type": "condition", "kind": "actor-has-class", "class": "sorcerer", "level": 1 }
+  ],
+  "do": [
+    { "kind": "set-advantage" }
+  ]
+}

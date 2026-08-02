@@ -6,6 +6,8 @@ import {
   collectBypassTypes,
   applyIgnoreResistance,
   RESISTANCE_BYPASS_PREFIX,
+  evaluateSimpleSum,
+  resolveRollDataRefs,
 } from "../scripts/engine/effects.js";
 
 const mkCtx = (overrides = {}) => ({
@@ -625,4 +627,111 @@ test("applyIgnoreResistance: creates a Set, merges into an existing Set, respect
 
   assert.equal(applyIgnoreResistance({}, new Set()), false);
   assert.equal(applyIgnoreResistance(null, new Set(["fire"])), false);
+});
+
+// ---- v0.5 casters slice ------------------------------------------------
+
+test("evaluateSimpleSum: plain +/- arithmetic; rejects dice, refs, garbage", () => {
+  assert.equal(evaluateSimpleSum("2 + 1 + 2"), 5);
+  assert.equal(evaluateSimpleSum("2+3"), 5);
+  assert.equal(evaluateSimpleSum("2 - 3"), -1);
+  assert.equal(evaluateSimpleSum("-3 + 5"), 2);
+  assert.equal(evaluateSimpleSum("2.5 + 1"), 3.5);
+  assert.equal(evaluateSimpleSum("7"), 7);
+  assert.equal(evaluateSimpleSum("1d6 + 2"), null);
+  assert.equal(evaluateSimpleSum("2 + @item.level"), null);
+  assert.equal(evaluateSimpleSum("2 ++ 3"), null);
+  assert.equal(evaluateSimpleSum(""), null);
+  assert.equal(evaluateSimpleSum(undefined), null);
+});
+
+test("resolveRollDataRefs: resolves @item.* and @scaling.* from roll data, incl. getters", () => {
+  // Mirrors dnd5e's Scaling object: `increase` is a getter, and roll
+  // data exposes the instance at data.scaling.
+  const scaling = { get increase() { return 2; } };
+  const rollData = { item: { level: 1 }, scaling };
+  assert.equal(
+    resolveRollDataRefs("2 + @item.level + @scaling.increase", rollData),
+    "2 + 1 + 2"
+  );
+  // Unresolved refs stay verbatim so downstream arithmetic rejects loudly.
+  assert.equal(resolveRollDataRefs("2 + @nope.missing", rollData), "2 + @nope.missing");
+  assert.equal(resolveRollDataRefs(undefined, rollData), undefined);
+});
+
+test("heal-actor: computes the amount from actor pass + roll data and emits descriptor + ledger", () => {
+  const ctx = mkCtx({
+    config: { rolls: [{ parts: [], options: { type: "healing" }, data: { item: { level: 1 }, scaling: { increase: 2 } } }] },
+  });
+  const out = applyEffect({ kind: "heal-actor", formula: "2 + @item.level + @scaling.increase" }, ctx);
+  assert.deepEqual(out.dispatch, [{ kind: "heal-actor", subscriptionId: "sub-1", amount: 5 }]);
+  assert.deepEqual(out.ledger, [{ kind: "self-healed", amount: 5 }]);
+});
+
+test("heal-actor: base-level cast (scaling 0) yields 2 + slot level", () => {
+  const ctx = mkCtx({
+    config: { rolls: [{ parts: [], options: { type: "healing" }, data: { item: { level: 1 }, scaling: { increase: 0 } } }] },
+  });
+  const out = applyEffect({ kind: "heal-actor", formula: "2 + @item.level + @scaling.increase" }, ctx);
+  assert.deepEqual(out.dispatch, [{ kind: "heal-actor", subscriptionId: "sub-1", amount: 3 }]);
+});
+
+test("heal-actor: non-deterministic or unresolvable formula warns and skips", () => {
+  const ctx = mkCtx({ config: { rolls: [{ parts: [], data: {} }] } });
+  const dice = applyEffect({ kind: "heal-actor", formula: "1d6" }, ctx);
+  assert.deepEqual(dice, { dispatch: [], ledger: [] });
+  const unresolved = applyEffect({ kind: "heal-actor", formula: "2 + @item.level" }, ctx);
+  assert.deepEqual(unresolved, { dispatch: [], ledger: [] });
+});
+
+test("heal-actor: zero or negative resolved amount skips", () => {
+  const ctx = mkCtx({ config: { rolls: [{ parts: [], data: { item: { level: -2 }, scaling: { increase: 0 } } }] } });
+  const out = applyEffect({ kind: "heal-actor", formula: "@item.level + 2" }, ctx);
+  assert.deepEqual(out, { dispatch: [], ledger: [] });
+});
+
+test("dice-floor maximize: floors each die at its OWN face count", () => {
+  const d4 = mkDie(4);
+  const d8 = mkDie(8);
+  const ctx = mkCtx({ rolls: [{ options: { type: "healing" }, terms: [d4, d8] }] });
+  const out = applyEffect({ kind: "dice-floor", maximize: true, damageType: "healing" }, ctx);
+  assert.deepEqual(d4.modifiers, ["min4"]);
+  assert.deepEqual(d8.modifiers, ["min8"]);
+  assert.deepEqual(out.ledger, [{
+    kind: "dice-floor-applied", min: null, maximize: true, faces: null, damageType: "healing", diceTouched: 2,
+  }]);
+});
+
+test("dice-floor maximize: idempotent re-fire; damageType filter still applies", () => {
+  const d6 = mkDie(6, ["min6"]);
+  const fireDie = mkDie(6);
+  const ctx = mkCtx({ rolls: [
+    { options: { type: "healing" }, terms: [d6] },
+    { options: { type: "fire" }, terms: [fireDie] },
+  ] });
+  const out = applyEffect({ kind: "dice-floor", maximize: true, damageType: "healing" }, ctx);
+  assert.deepEqual(d6.modifiers, ["min6"]);       // no duplicate
+  assert.deepEqual(fireDie.modifiers, []);        // wrong type untouched
+  assert.deepEqual(out, { dispatch: [], ledger: [] });  // nothing new touched
+});
+
+test("add-damage-part: ledger resolves deterministic roll-data refs to a number", () => {
+  const ctx = mkCtx({
+    config: { rolls: [{ parts: [], options: { type: "healing" }, data: { item: { level: 1 }, scaling: { increase: 2 } } }] },
+  });
+  const out = applyEffect(
+    { kind: "add-damage-part", formula: "2 + @item.level + @scaling.increase", type: "healing" },
+    ctx
+  );
+  // Deterministic parts push RESOLVED — the roll tooltip reads "5",
+  // and the part can't depend on parser treatment of roll-data refs.
+  assert.deepEqual(ctx.config.rolls[0].parts, ["5[healing]"]);
+  assert.equal(out.ledger[0].formula, "5");
+  assert.equal(out.ledger[0].type, "healing");
+});
+
+test("add-damage-part: dice formulas keep their formula string in the ledger", () => {
+  const ctx = mkCtx({ config: { rolls: [{ parts: [], data: {} }] } });
+  const out = applyEffect({ kind: "add-damage-part", formula: "1d6", type: "necrotic" }, ctx);
+  assert.equal(out.ledger[0].formula, "1d6");
 });

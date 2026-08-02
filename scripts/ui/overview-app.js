@@ -24,6 +24,7 @@ import {
   renderDisplayName,
 } from "../storage/library.js";
 import { clearAllCooldownsForActor, getCooldownState } from "../engine/dispatch.js";
+import { MODULE_ID } from "../settings.js";
 import { SubscribeApp } from "./subscribe-app.js";
 import { buildEffectPreview } from "./effect-preview.js";
 import { buildLibraryView } from "./library-view.js";
@@ -53,6 +54,16 @@ export class OverviewApp extends HandlebarsApplicationMixin(ApplicationV2) {
       "clear-cooldowns":     this.#onClearCooldowns,
     },
   };
+
+  // "Which build is he running?" is the first question of every live
+  // round — put the version in the title so the answer never requires
+  // opening Module Management.
+  get title() {
+    const base = game.i18n?.localize?.("HOOP_EFFECTS.Overview.Title")
+      ?? "Luxurious Hoops";
+    const version = game.modules?.get?.(MODULE_ID)?.version;
+    return version ? `${base} · v${version}` : base;
+  }
 
   static PARTS = {
     body: { template: "modules/luxurious-hoops/templates/overview.hbs" },

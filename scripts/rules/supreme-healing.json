@@ -1,0 +1,26 @@
+{
+  "id": "supreme-healing",
+  "schemaVersion": 1,
+  "name": "Supreme Healing",
+  "description": "When you would normally roll one or more dice to restore Hit Points with a spell, use the highest number possible for each die instead (a 2d6 heal restores 12). Applied as die modifiers before the roll evaluates, so the maximized dice are visible in the roll tooltip. Covers spell healing; the RAW Channel Divinity half is moot for Life Domain (Preserve Life doesn't roll dice).",
+  "displayName": "Supreme Healing",
+  "source": { "type": "subclass-feature", "citation": "PHB 2024 — Life Domain 17" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.postDamageRollConfiguration", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "heal-roll" },
+    { "type": "trigger", "kind": "spell-cast", "minLevel": 1 },
+    { "type": "condition", "kind": "any-of", "of": [
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "life", "class": "cleric", "level": 17 },
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "life-domain", "class": "cleric", "level": 17 },
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "Life Domain", "class": "cleric", "level": 17 }
+    ] }
+  ],
+  "do": [
+    { "kind": "dice-floor", "maximize": true, "damageType": "healing" }
+  ]
+}

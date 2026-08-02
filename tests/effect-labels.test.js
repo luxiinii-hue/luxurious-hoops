@@ -5,6 +5,7 @@ import {
   formulaToSourceLabel,
   ledgerEntryToString,
   renderLedgerListHTML,
+  prettifyFormulaRefs,
 } from "../scripts/storage/effect-labels.js";
 
 test("cooldownKeyToLabel: maps all known keys", () => {
@@ -172,4 +173,35 @@ test("ledgerEntryToString: negative damage-added renders without a double sign",
     ledgerEntryToString({ kind: "damage-added", formula: "-1", type: "fire", source: null }),
     "-1 fire damage"
   );
+});
+
+// ---- v0.5 casters slice ------------------------------------------------
+
+test("ledger: self-healed renders regained HP", () => {
+  assert.equal(ledgerEntryToString({ kind: "self-healed", amount: 5 }), "Regained 5 HP");
+});
+
+test("ledger: dice-floor-applied maximize renders 'Dice maximized' with healing scope", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "dice-floor-applied", min: null, maximize: true, faces: null, damageType: "healing", diceTouched: 2 }),
+    "Dice maximized (on healing)"
+  );
+  // Legacy min shape unchanged.
+  assert.equal(
+    ledgerEntryToString({ kind: "dice-floor-applied", min: 3, faces: 6, damageType: null, diceTouched: 2 }),
+    "Min die value 3 (on d6s)"
+  );
+});
+
+test("ledger: damage-added with healing type reads 'healing', not 'healing damage'", () => {
+  assert.equal(
+    ledgerEntryToString({ kind: "damage-added", formula: "5", type: "healing" }),
+    "+5 healing"
+  );
+});
+
+test("prettifyFormulaRefs: slot-level ref cluster becomes readable; other strings untouched", () => {
+  assert.equal(prettifyFormulaRefs("2 + @item.level + @scaling.increase"), "2 + spell slot level");
+  assert.equal(prettifyFormulaRefs("1d6 + @abilities.cha.mod"), "1d6 + @abilities.cha.mod");
+  assert.equal(prettifyFormulaRefs(undefined), undefined);
 });

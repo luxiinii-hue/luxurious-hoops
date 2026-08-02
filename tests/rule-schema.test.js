@@ -29,6 +29,7 @@ test("rule schema: built-in rule set is present", () => {
     "superior-critical", "sneak-attack", "archery-fighting-style",
     "agonizing-blast", "heavy-armor-master", "elemental-adept",
     "hunters-mark", "hex", "hexblades-curse", "vex-mastery", "colossus-slayer",
+    "disciple-of-life", "blessed-healer", "supreme-healing", "innate-sorcery-advantage",
   ];
   for (const r of required) {
     assert.ok(ids.includes(r), `missing built-in rule: ${r}`);

@@ -396,3 +396,115 @@ test("weapon-has-mastery: requires the wanted mastery on the weapon AND a traine
   assert.equal(evaluate([entry], { actor: trained, weapon: sapWeapon }), false);
   assert.equal(evaluate([entry], { actor: trained, weapon: null }), false);
 });
+
+// ---- v0.5 caster-state matchers ---------------------------------------
+
+test("heal-roll: heal activity with a healing-typed roll matches", () => {
+  const entry = { type: "trigger", kind: "heal-roll" };
+  const healCtx = {
+    activity: { type: "heal", item: { type: "spell", system: { level: 1 } } },
+    config: { rolls: [{ options: { type: "healing", types: ["healing"] } }] },
+  };
+  assert.equal(evaluate([entry], healCtx), true);
+});
+
+test("heal-roll: temphp-only heal activity rejects (not 'restoring HP')", () => {
+  const entry = { type: "trigger", kind: "heal-roll" };
+  const falseLifeCtx = {
+    activity: { type: "heal", item: { type: "spell", system: { level: 1 } } },
+    config: { rolls: [{ options: { type: "temphp", types: ["temphp"] } }] },
+  };
+  assert.equal(evaluate([entry], falseLifeCtx), false);
+});
+
+test("heal-roll: damage activity rejects even when a healing-typed roll is present", () => {
+  const entry = { type: "trigger", kind: "heal-roll" };
+  const attackCtx = {
+    activity: { type: "attack", item: { type: "weapon" } },
+    config: { rolls: [{ options: { type: "healing" } }] },
+  };
+  assert.equal(evaluate([entry], attackCtx), false);
+});
+
+test("heal-roll: reads Roll instances at postDamageRollConfiguration (ctx.rolls) too", () => {
+  const entry = { type: "trigger", kind: "heal-roll" };
+  const ctx = {
+    activity: { type: "heal", item: { type: "spell" } },
+    rolls: [{ options: { type: "healing" } }],
+  };
+  assert.equal(evaluate([entry], ctx), true);
+  assert.equal(evaluate([entry], { ...ctx, rolls: [] }), false);
+});
+
+test("heal-roll: composes with spell-cast minLevel gate (heal ride the damage ctx)", () => {
+  const entries = [
+    { type: "trigger", kind: "heal-roll" },
+    { type: "trigger", kind: "spell-cast", minLevel: 1 },
+  ];
+  const cureWounds = {
+    activity: { type: "heal", item: { type: "spell", system: { level: 1 } } },
+    config: { rolls: [{ options: { type: "healing" } }] },
+  };
+  assert.equal(evaluate(entries, cureWounds), true);
+  // A healing consumable (potion item) is not a spell — rejects on the gate.
+  const potion = {
+    activity: { type: "heal", item: { type: "consumable", system: {} } },
+    config: { rolls: [{ options: { type: "healing" } }] },
+  };
+  assert.equal(evaluate(entries, potion), false);
+});
+
+test("self-has-effect-named: matches active applied effect by case-insensitive substring", () => {
+  const entry = { type: "condition", kind: "self-has-effect-named", value: "Innate Sorcery" };
+  const withEffect = { appliedEffects: [{ name: "innate sorcery", disabled: false }] };
+  const withPrefixed = { appliedEffects: [{ name: "Innate Sorcery: Active", disabled: false }] };
+  const without = { appliedEffects: [{ name: "Bless", disabled: false }] };
+  assert.equal(evaluate([entry], { actor: withEffect }), true);
+  assert.equal(evaluate([entry], { actor: withPrefixed }), true);
+  assert.equal(evaluate([entry], { actor: without }), false);
+  assert.equal(evaluate([entry], { actor: {} }), false);
+  assert.equal(evaluate([entry], {}), false);
+});
+
+test("self-has-effect-named: falls back to raw effects collection and skips disabled", () => {
+  const entry = { type: "condition", kind: "self-has-effect-named", value: "Innate Sorcery" };
+  const disabledOnly = { effects: [{ name: "Innate Sorcery", disabled: true }] };
+  const enabled = { effects: [{ name: "Innate Sorcery", disabled: false }] };
+  assert.equal(evaluate([entry], { actor: disabledOnly }), false);
+  assert.equal(evaluate([entry], { actor: enabled }), true);
+});
+
+test("self-has-effect-named: empty or unresolved-param value conservative-rejects", () => {
+  assert.equal(evaluate(
+    [{ type: "condition", kind: "self-has-effect-named", value: "" }],
+    { actor: { appliedEffects: [{ name: "" }] } }
+  ), false);
+  assert.equal(evaluate(
+    [{ type: "condition", kind: "self-has-effect-named", value: "{feature}" }],
+    { actor: { appliedEffects: [{ name: "{feature}" }] }, subscription: { parameters: {} } }
+  ), false);
+});
+
+test("attack-classification: matches activity.attack.type.classification exactly", () => {
+  const entry = { type: "condition", kind: "attack-classification", value: "spell" };
+  const spellAttack = { activity: { attack: { type: { classification: "spell" } } } };
+  const weaponAttack = { activity: { attack: { type: { classification: "weapon" } } } };
+  assert.equal(evaluate([entry], spellAttack), true);
+  assert.equal(evaluate([entry], weaponAttack), false);
+  assert.equal(evaluate([entry], { activity: {} }), false);   // non-attack activity
+  assert.equal(evaluate([entry], {}), false);
+});
+
+test("target-other-than-self: needs at least one target resolving to a different actor", () => {
+  const entry = { type: "condition", kind: "target-other-than-self" };
+  const self = { id: "cleric-1" };
+  const ally = { actor: { id: "fighter-1" } };
+  const selfTarget = { actor: { id: "cleric-1" } };
+  assert.equal(evaluate([entry], { actor: self, targets: [ally] }), true);
+  assert.equal(evaluate([entry], { actor: self, targets: [selfTarget, ally] }), true);
+  assert.equal(evaluate([entry], { actor: self, targets: [selfTarget] }), false);
+  assert.equal(evaluate([entry], { actor: self, targets: [] }), false);
+  assert.equal(evaluate([entry], { actor: self }), false);
+  // A targeted token with no actor doesn't count as "someone else".
+  assert.equal(evaluate([entry], { actor: self, targets: [{ actor: null }] }), false);
+});

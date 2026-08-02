@@ -38,8 +38,18 @@ function capitalize(s) {
 
 function* walkConditionEntries(rule) {
   for (const part of ruleParts(rule)) {
-    for (const m of part?.match ?? []) yield m;
-    for (const step of part?.do ?? []) if (step?.if) yield step.if;
+    for (const m of part?.match ?? []) yield* walkEntry(m);
+    for (const step of part?.do ?? []) if (step?.if) yield* walkEntry(step.if);
+  }
+}
+
+// Recurse into any-of combinators so a class/subclass condition wrapped
+// in identifier aliases (Life Domain: "life" | "life-domain" | name)
+// still drives grouping.
+function* walkEntry(entry) {
+  yield entry;
+  if (Array.isArray(entry?.of)) {
+    for (const sub of entry.of) yield* walkEntry(sub);
   }
 }
 
@@ -62,21 +72,35 @@ export function deriveGroup(rule) {
 // tiers, not eligibility. Weapon- and target-bound conditions can't be
 // evaluated without a live roll and are treated as pass — so e.g. Vex
 // shows as eligible for everyone (any actor COULD pick up mastery).
+// any-of combinators pass when at least one alternative passes (a
+// non-actor-bound alternative counts as pass, preserving the same
+// treated-as-pass semantics inside the combinator).
 export function actorQualifiesForRule(actor, rule) {
   if (!actor) return false;
   for (const part of ruleParts(rule)) {
     for (const m of part?.match ?? []) {
-      if (m?.kind === "actor-has-class") {
-        if (!actorHasClassAtLevel(actor, m.class, m.level)) return false;
-      } else if (m?.kind === "actor-has-subclass") {
-        if (!findSubclassItem(actor, m.subclass, m.class)) return false;
-        if (m.level !== undefined && m.class && classLevels(actor, m.class) < m.level) return false;
-      } else if (m?.kind === "wearing-heavy-armor") {
-        if (!wearsHeavyArmor(actor)) return false;
-      }
+      if (!actorBoundEntryPasses(actor, m)) return false;
     }
   }
   return true;
+}
+
+function actorBoundEntryPasses(actor, m) {
+  if (m?.kind === "actor-has-class") {
+    return actorHasClassAtLevel(actor, m.class, m.level);
+  }
+  if (m?.kind === "actor-has-subclass") {
+    if (!findSubclassItem(actor, m.subclass, m.class)) return false;
+    if (m.level !== undefined && m.class && classLevels(actor, m.class) < m.level) return false;
+    return true;
+  }
+  if (m?.kind === "wearing-heavy-armor") {
+    return wearsHeavyArmor(actor);
+  }
+  if (m?.kind === "any-of" && Array.isArray(m.of)) {
+    return m.of.length === 0 || m.of.some(sub => actorBoundEntryPasses(actor, sub));
+  }
+  return true;  // non-actor-bound conditions can't be judged here
 }
 
 function matchesFilter(rule, needle) {

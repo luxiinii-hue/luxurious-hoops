@@ -369,11 +369,30 @@ export function enqueueFlagMutation(actor, flagKey, mutateFn) {
   return next;
 }
 
+// Self-heal dedupe. Same failure surface as the chat cards (see
+// _recentCards below): Ready Set Roll re-runs the whole preRollDamage
+// pipeline on every message render, and unlike a duplicate card a
+// duplicate applyDamage is a real HP corruption. Dedupe on
+// (subscription, amount) within a short window — a legitimate second
+// casting arrives after the window in human time.
+const _recentHeals = new Map();
+const HEAL_DEDUPE_MS = 3000;
+export function shouldApplyHeal(subscriptionId, amount, now = Date.now()) {
+  const key = `${subscriptionId}:${amount}`;
+  for (const [k, t] of _recentHeals) {
+    if (now - t > HEAL_DEDUPE_MS) _recentHeals.delete(k);
+  }
+  if (_recentHeals.has(key)) return false;
+  _recentHeals.set(key, now);
+  return true;
+}
+
 async function applyHookSideEffects(actor, sideEffects) {
   if (!sideEffects?.length || !actor) return;
   const cooldownSets = sideEffects.filter(s => s?.kind === "set-cooldown");
   const markOps = sideEffects.filter(s => s?.kind === "set-mark" || s?.kind === "clear-mark");
-  if (cooldownSets.length === 0 && markOps.length === 0) return;
+  const healOps = sideEffects.filter(s => s?.kind === "heal-actor");
+  if (cooldownSets.length === 0 && markOps.length === 0 && healOps.length === 0) return;
 
   const targetActor = resolveCooldownActor(actor);
 
@@ -414,6 +433,33 @@ async function applyHookSideEffects(actor, sideEffects) {
       actorUuid: targetActor?.uuid,
       stateAfter: targetActor.getFlag?.(MODULE_ID, "marks") ?? {},
     });
+  }
+
+  // Self-heal application (Blessed Healer). Actor#applyDamage with a
+  // "healing"-typed entry negates the value and clamps to missing HP —
+  // no overheal possible (verified at dnd5e release-5.2.1
+  // calculateDamage/applyDamage). Runs on the rolling client, which
+  // owns the subscriber's actor.
+  for (const op of healOps) {
+    if (!Number.isFinite(op.amount) || op.amount <= 0) continue;
+    if (!shouldApplyHeal(op.subscriptionId, op.amount)) {
+      log("heal.self.deduped", { subscriptionId: op.subscriptionId, amount: op.amount });
+      continue;
+    }
+    try {
+      if (typeof targetActor.applyDamage !== "function") {
+        warn("heal.self.unsupported", { actor: targetActor?.name });
+        continue;
+      }
+      await targetActor.applyDamage([{ value: op.amount, type: "healing" }]);
+      log("heal.self.applied", {
+        actor: targetActor?.name,
+        amount: op.amount,
+        hpAfter: targetActor?.system?.attributes?.hp?.value,
+      });
+    } catch (e) {
+      warn("heal.self.failed", { actor: targetActor?.name, message: e?.message });
+    }
   }
 }
 

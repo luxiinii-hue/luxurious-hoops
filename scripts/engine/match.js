@@ -30,6 +30,17 @@ const MATCHERS = {
   "trigger:weapon-attack-roll": (_,     ctx) => isWeaponAttack(ctx),
   "trigger:spell-cast":         (entry, ctx) => isSpellCast(ctx) && spellLevelOk(entry, ctx),
 
+  // A healing roll: the acting activity is a HealActivity AND at least
+  // one roll in the config actually restores Hit Points (options.type
+  // "healing"). Heal rolls ride the SAME preRollDamage /
+  // postDamageRollConfiguration pipeline as damage (HealActivity
+  // delegates to rollDamage — verified at dnd5e release-5.2.1), so this
+  // trigger is what keeps healing rules and damage rules from
+  // cross-firing. temphp-only activities (False Life) deliberately
+  // reject: granting temporary Hit Points is not "restoring HP" (2024
+  // Life Domain wording).
+  "trigger:heal-roll":          (_, ctx) => isHealActivity(ctx) && hasHealingRoll(ctx),
+
   // Conditions — gating predicates on actor / activity state
   "condition:actor-has-class":  (entry, ctx) => actorHasClassAtLevel(ctx.actor, entry.class, entry.level),
   "condition:actor-has-subclass": (entry, ctx) => {
@@ -105,6 +116,49 @@ const MATCHERS = {
     ctx.weapon?.system?.mastery === entry.mastery &&
     actorHasWeaponMastery(ctx.actor, ctx.weapon),
 
+  // ---- Caster-state conditions (v0.5) ----
+
+  // True if the SUBSCRIBER carries an active applied effect whose name
+  // contains the (param-substituted) value, case-insensitive. Used for
+  // "while <feature> is active" gates — Innate Sorcery's usage applies
+  // an ActiveEffect named after the feature to the actor (dnd5e 2024
+  // SRD ships it; the system's own Foundry Note says the attack-roll
+  // advantage half is NOT automated — that's the gap this fills).
+  // `appliedEffects` already excludes disabled/suppressed effects; the
+  // explicit `disabled` check covers the raw-collection fallback.
+  // Known caveat: core Foundry does not auto-expire timed effects, so
+  // without an effect-expiry module the gate stays open until the
+  // effect is removed manually.
+  "condition:self-has-effect-named": (entry, ctx) => {
+    const resolved = substituteParams(entry.value, ctx.subscription?.parameters);
+    if (typeof resolved !== "string" || resolved === "" || /\{\w+\}/.test(resolved)) return false;
+    const effects = ctx.actor?.appliedEffects
+      ?? (ctx.actor?.effects ? Array.from(ctx.actor.effects) : []);
+    const needle = resolved.toLowerCase();
+    return effects.some(e =>
+      e?.disabled !== true &&
+      typeof e?.name === "string" &&
+      e.name.toLowerCase().includes(needle)
+    );
+  },
+
+  // True if the acting AttackActivity's classification matches —
+  // "weapon" | "spell" | "unarmed" at activity.attack.type.classification
+  // (verified at dnd5e release-5.2.1 attack-data.mjs). Distinguishes
+  // spell attack rolls (Innate Sorcery advantage) from weapon attacks
+  // without name lists. Non-attack activities reject.
+  "condition:attack-classification": (entry, ctx) =>
+    ctx.activity?.attack?.type?.classification === entry.value,
+
+  // True if at least one CURRENT target resolves to an actor that is
+  // not the subscriber (Blessed Healer: "restores HP to one or more
+  // creatures other than you"). Deliberately conservative: with NO
+  // targets selected this rejects, so an untargeted self-heal can never
+  // false-positive — the trade-off is that the player must target the
+  // recipient for the rule to fire (documented in the rule description).
+  "condition:target-other-than-self": (_, ctx) =>
+    (ctx.targets ?? []).some(t => t?.actor && t.actor.id !== ctx.actor?.id),
+
   // Gates — engine-state predicates (cooldowns etc.)
   "gate:cooldown-available":    (entry, ctx) => isAvailable(
     ctx.cooldownState,
@@ -142,6 +196,27 @@ function isAttackRollActivity(ctx) {
 
 function isSpellCast(ctx) {
   return ctx.activity?.item?.type === "spell";
+}
+
+function isHealActivity(ctx) {
+  const activityType = ctx.activity?.type
+    ?? ctx.activity?.constructor?.metadata?.type;
+  return activityType === "heal";
+}
+
+// At preRollDamage the rolls are plain config objects (ctx.config.rolls);
+// at postDamageRollConfiguration they are built-but-unevaluated Roll
+// instances (ctx.rolls). Both carry the damage/heal type at
+// rolls[i].options.type (resolved) / options.types (candidate list).
+function hasHealingRoll(ctx) {
+  const rolls = ctx.rolls ?? ctx.config?.rolls ?? [];
+  for (const roll of rolls) {
+    const type = roll?.options?.type;
+    if (type === "healing") return true;
+    const types = roll?.options?.types;
+    if (Array.isArray(types) ? types.includes("healing") : types?.has?.("healing")) return true;
+  }
+  return false;
 }
 
 function spellLevelOk(entry, ctx) {
@@ -189,5 +264,7 @@ export const _internal = {
   isAttackRollActivity,
   isSpellCast,
   spellLevelOk,
+  isHealActivity,
+  hasHealingRoll,
   actorHasClassAtLevel,
 };

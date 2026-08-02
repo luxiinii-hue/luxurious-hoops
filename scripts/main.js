@@ -33,6 +33,11 @@ const BUILT_IN_RULE_IDS = [
   "hexblades-curse",
   "vex-mastery",
   "colossus-slayer",
+  // v0.5 casters slice (Life Domain healing pipeline + sorcerer)
+  "disciple-of-life",
+  "blessed-healer",
+  "supreme-healing",
+  "innate-sorcery-advantage",
 ];
 
 logRaw("module load", { time: Date.now() });
@@ -128,6 +133,7 @@ Hooks.once("ready", async () => {
   // / ready handlers having run. Reflect that here so we can confirm
   // runtime APIs we depend on are available.
   log("ready", {
+    version: game.modules?.get?.(MODULE_ID)?.version ?? "?",
     user: game.user?.name,
     isGM: game.user?.isGM,
     scene: canvas?.scene?.name ?? null,

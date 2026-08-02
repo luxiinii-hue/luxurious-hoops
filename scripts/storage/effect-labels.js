@@ -45,15 +45,30 @@ export function formulaToSourceLabel(formulaRaw) {
   return FORMULA_SOURCES[formulaRaw] ?? null;
 }
 
+// Roll-data refs (@item.*, @scaling.*) resolve only inside the roll
+// itself — preview surfaces have no roll data, so known ref clusters
+// get a human-readable label instead of leaking "@scaling.increase"
+// into the UI. Unmatched formulas pass through unchanged.
+const PRETTY_REFS = [
+  [/@item\.level\s*\+\s*@scaling\.increase/g, "spell slot level"],
+  [/@scaling\.increase/g, "upcast levels"],
+];
+
+export function prettifyFormulaRefs(formula) {
+  if (typeof formula !== "string") return formula;
+  return PRETTY_REFS.reduce((s, [re, label]) => s.replace(re, label), formula);
+}
+
 const LEDGER_RENDERERS = {
   "damage-added": (entry) => {
     // Untyped parts (Sneak Attack, Colossus Slayer) inherit the weapon's
     // damage type downstream — don't render a literal "undefined". Sign-
-    // aware so a negative value doesn't render "+-1".
-    const sign = /^-/.test(String(entry.formula)) ? "" : "+";
-    const base = entry.type
-      ? `${sign}${entry.formula} ${entry.type} damage`
-      : `${sign}${entry.formula} damage`;
+    // aware so a negative value doesn't render "+-1". Prettify is a
+    // defensive pass for roll-data refs the applier couldn't resolve.
+    const formula = prettifyFormulaRefs(String(entry.formula));
+    const sign = /^-/.test(formula) ? "" : "+";
+    const typeWord = entry.type === "healing" ? "healing" : (entry.type ? `${entry.type} damage` : "damage");
+    const base = `${sign}${formula} ${typeWord}`;
     return entry.source ? `${base} (${entry.source})` : base;
   },
   "attack-bonus-added": (entry) => {
@@ -71,8 +86,10 @@ const LEDGER_RENDERERS = {
   "dice-floor-applied": (entry) => {
     const scope = [];
     if (entry.faces != null) scope.push(`d${entry.faces}s`);
-    if (entry.damageType) scope.push(`${entry.damageType} damage`);
-    const base = `Min die value ${entry.min}`;
+    if (entry.damageType) {
+      scope.push(entry.damageType === "healing" ? "healing" : `${entry.damageType} damage`);
+    }
+    const base = entry.maximize ? "Dice maximized" : `Min die value ${entry.min}`;
     return scope.length ? `${base} (on ${scope.join(", ")})` : base;
   },
   "cooldown-consumed": () => null,  // bookkeeping; suppressed from user-facing strings
@@ -83,6 +100,7 @@ const LEDGER_RENDERERS = {
   "mark-consumed": () => null,      // bookkeeping; the paired effect line (advantage etc.) carries the story
   "advantage-granted": () => "Advantage on this attack",
   "resistance-bypassed": (entry) => `Ignores ${entry.damageType} resistance`,
+  "self-healed": (entry) => `Regained ${entry.amount} HP`,
 };
 
 export function ledgerEntryToString(entry) {

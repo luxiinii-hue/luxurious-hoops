@@ -1,0 +1,27 @@
+{
+  "id": "blessed-healer",
+  "schemaVersion": 1,
+  "name": "Blessed Healer",
+  "description": "When you cast a spell with a spell slot that restores Hit Points to one or more creatures OTHER THAN YOU, you regain Hit Points equal to 2 plus the spell slot's level. You regain the HP once per casting regardless of how many creatures the spell heals. REQUIRES TARGETING: the engine reads your current targets to know the healing went to someone else — target the recipient before rolling the healing, or this rule deliberately stays quiet (it never guesses on an untargeted heal).",
+  "displayName": "Blessed Healer",
+  "source": { "type": "subclass-feature", "citation": "PHB 2024 — Life Domain 6" },
+  "library": true,
+  "subscribable": true,
+  "scope": "actor",
+  "priority": 100,
+  "parameters": [],
+  "on": { "hook": "dnd5e.preRollDamage", "phase": "pre" },
+  "match": [
+    { "type": "trigger", "kind": "heal-roll" },
+    { "type": "trigger", "kind": "spell-cast", "minLevel": 1 },
+    { "type": "condition", "kind": "target-other-than-self" },
+    { "type": "condition", "kind": "any-of", "of": [
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "life", "class": "cleric", "level": 6 },
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "life-domain", "class": "cleric", "level": 6 },
+      { "type": "condition", "kind": "actor-has-subclass", "subclass": "Life Domain", "class": "cleric", "level": 6 }
+    ] }
+  ],
+  "do": [
+    { "kind": "heal-actor", "formula": "2 + @item.level + @scaling.increase" }
+  ]
+}

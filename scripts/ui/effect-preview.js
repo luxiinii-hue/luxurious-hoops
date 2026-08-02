@@ -13,7 +13,7 @@
 // met) — the OverviewApp grays them out. Suppressed kinds (consume-cooldown)
 // don't appear in items.
 
-import { cooldownKeyToLabel } from "../storage/effect-labels.js";
+import { cooldownKeyToLabel, prettifyFormulaRefs } from "../storage/effect-labels.js";
 import { substituteAll } from "../engine/parameters.js";
 import { isAvailable } from "../engine/cooldowns.js";
 import { actorHasClassAtLevel } from "../engine/actor-lookups.js";
@@ -65,13 +65,17 @@ function renderStep(step, actor, parameters) {
 
 function renderStepText(step, actor, parameters) {
   if (step.kind === "add-damage-part") {
-    const formula = substituteAll(step.formula, actor, parameters);
+    // Prettify AFTER substitution: roll-data refs (@item.level etc.)
+    // survive substituteAll (which only reaches actor.system) and would
+    // otherwise leak into the preview row verbatim.
+    const formula = prettifyFormulaRefs(String(substituteAll(step.formula, actor, parameters)));
     // Untyped parts inherit the weapon's damage type — no "undefined".
     const type = step.type ? substituteAll(step.type, actor, parameters) : null;
     // Sign-aware: a negative resolved value (CHA mod -1) must not
     // render as "+-1" (live-observed on the WL14 preview tier).
-    const sign = /^-/.test(String(formula)) ? "" : "+";
-    return type ? `${sign}${formula} ${type} damage` : `${sign}${formula} damage`;
+    const sign = /^-/.test(formula) ? "" : "+";
+    const typeWord = type === "healing" ? "healing" : (type ? `${type} damage` : "damage");
+    return `${sign}${formula} ${typeWord}`;
   }
   if (step.kind === "add-attack-bonus") {
     const formula = substituteAll(step.formula, actor, parameters);
@@ -84,9 +88,16 @@ function renderStepText(step, actor, parameters) {
   if (step.kind === "dice-floor") {
     const scope = [];
     if (step.faces) scope.push(`d${step.faces}s`);
-    if (step.damageType) scope.push(`${substituteAll(step.damageType, actor, parameters)} damage`);
-    const base = `Min die value ${step.min}`;
+    if (step.damageType) {
+      const type = substituteAll(step.damageType, actor, parameters);
+      scope.push(type === "healing" ? "healing" : `${type} damage`);
+    }
+    const base = step.maximize === true ? "Dice maximized" : `Min die value ${step.min}`;
     return scope.length ? `${base} (on ${scope.join(", ")})` : base;
+  }
+  if (step.kind === "heal-actor") {
+    const formula = prettifyFormulaRefs(String(substituteAll(step.formula, actor, parameters)));
+    return `Regain ${formula} HP yourself`;
   }
   if (step.kind === "subtract-damage") {
     const amount = substituteAll(step.amount, actor, parameters);

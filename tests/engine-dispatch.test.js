@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeTargets, snapshotCombat, shouldPostCard } from "../scripts/engine/dispatch.js";
+import { normalizeTargets, snapshotCombat, shouldPostCard, shouldApplyHeal } from "../scripts/engine/dispatch.js";
 
 test("normalizeTargets: token placeables -> plain target records", () => {
   const token = {
@@ -60,4 +60,12 @@ test("shouldPostCard: identical card within the window dedupes; different sub or
   assert.equal(shouldPostCard(rule, sub, ledger, 1500), false, "double-fire within window suppressed");
   assert.equal(shouldPostCard(rule, { subscriptionId: "card-s2" }, ledger, 1500), true);
   assert.equal(shouldPostCard(rule, sub, ledger, 9000), true, "window expired -> new card allowed");
+});
+
+test("shouldApplyHeal: same subscription+amount inside the window dedupes; expiry and other subs pass", () => {
+  assert.equal(shouldApplyHeal("sub-h1", 5, 1000), true);
+  assert.equal(shouldApplyHeal("sub-h1", 5, 2000), false);   // RSR re-render replay
+  assert.equal(shouldApplyHeal("sub-h2", 5, 2000), true);    // different subscription
+  assert.equal(shouldApplyHeal("sub-h1", 7, 2000), true);    // different amount (different cast level)
+  assert.equal(shouldApplyHeal("sub-h1", 5, 6000), true);    // window expired — legit re-cast
 });

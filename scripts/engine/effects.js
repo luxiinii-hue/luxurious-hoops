@@ -17,18 +17,20 @@
 //   { kind: "set-cooldown", subscriptionId, key, messageId }
 //   { kind: "set-mark",     subscriptionId, key, entry, maxTargets }
 //   { kind: "clear-mark",   subscriptionId, key, targetTokenUuid, targetActorUuid }
+//   { kind: "heal-actor",   subscriptionId, amount }
 //
 // Ledger-entry kinds:
 //   { kind: "cooldown-consumed", key, subscriptionId }
 //   { kind: "damage-added", formula, formulaRaw, type, source }
 //   { kind: "attack-bonus-added", formula, formulaRaw, source }
 //   { kind: "crit-threshold-set", value, previous }
-//   { kind: "dice-floor-applied", min, faces, damageType, diceTouched }
+//   { kind: "dice-floor-applied", min, maximize, faces, damageType, diceTouched }
 //   { kind: "damage-reduced", amount, applied, damageTypes }
 //   { kind: "target-marked", key, targets }
 //   { kind: "mark-consumed", key }              (suppressed from chat)
 //   { kind: "advantage-granted" }
 //   { kind: "resistance-bypassed", damageType, rollsTagged }
+//   { kind: "self-healed", amount }
 
 import { substituteAll } from "./parameters.js";
 import { evaluate } from "./match.js";
@@ -111,8 +113,20 @@ const APPLIERS = {
     // `(1d6 + 2)[fire]` flavors the sum.
     const partsBefore = ctx.config.rolls[0].parts?.length ?? 0;
     ctx.config.rolls[0].parts = ctx.config.rolls[0].parts ?? [];
-    const isMultiTerm = /[+\-*/\s]/.test(formula ?? "");
-    const wrappedFormula = isMultiTerm ? `(${formula})` : (formula ?? "");
+
+    // Deterministic formulas resolve to a concrete number up front,
+    // using the roll's own data for @item.* / @scaling.* refs (actor
+    // paths were already substituted above). The resolved number is
+    // pushed AND shown in the ledger — the roll tooltip reads "5"
+    // instead of an @ref chain, and the part can never depend on how
+    // the parser treats roll-data refs. Dice formulas keep their @refs
+    // and resolve inside dnd5e (parts evaluate against rolls[0].data).
+    const displayResolved = resolveRollDataRefs(formula, ctx.config.rolls[0].data ?? {});
+    const displayValue = evaluateSimpleSum(displayResolved);
+    const partFormula = displayValue !== null ? String(displayValue) : (formula ?? "");
+
+    const isMultiTerm = /[+\-*/\s]/.test(partFormula);
+    const wrappedFormula = isMultiTerm ? `(${partFormula})` : partFormula;
     const partString = type ? `${wrappedFormula}[${type}]` : wrappedFormula;
     if (!partString || !partParses(partString)) {
       warn("effect.damage-part-rejected", {
@@ -136,7 +150,7 @@ const APPLIERS = {
       dispatch: [],
       ledger: [{
         kind: "damage-added",
-        formula,
+        formula: displayValue !== null ? String(displayValue) : formula,
         formulaRaw: effect.formula,
         type,
         source: formulaToSourceLabel(effect.formula),
@@ -250,17 +264,21 @@ const APPLIERS = {
     //   faces      — only dice with this face count (e.g. 6 for d6-only)
     //   damageType — only rolls whose options.type/.types match (supports
     //                {param} substitution, e.g. Elemental Adept's {element})
+    //
+    // `maximize: true` floors every die at its OWN face count
+    // (min4 on a d4, min8 on a d8 — Supreme Healing's "use the highest
+    // number possible for each die"); `min` is ignored in that mode.
     const params = ctx.subscription?.parameters;
     const damageType = effect.damageType
       ? substituteAll(effect.damageType, ctx.actor, params)
       : null;
-    const modifier = `min${effect.min}`;
     let diceTouched = 0;
     for (const roll of ctx.rolls ?? []) {
       if (damageType && !rollHasDamageType(roll, damageType)) continue;
       for (const term of roll.terms ?? []) {
         if (typeof term.faces !== "number" || !Array.isArray(term.modifiers)) continue;
         if (effect.faces !== undefined && term.faces !== effect.faces) continue;
+        const modifier = effect.maximize === true ? `min${term.faces}` : `min${effect.min}`;
         if (term.modifiers.includes(modifier)) continue;  // idempotent re-fire
         term.modifiers.push(modifier);
         diceTouched += 1;
@@ -271,11 +289,53 @@ const APPLIERS = {
       dispatch: [],
       ledger: [{
         kind: "dice-floor-applied",
-        min: effect.min,
+        min: effect.maximize === true ? null : effect.min,
+        ...(effect.maximize === true ? { maximize: true } : {}),
         faces: effect.faces ?? null,
         damageType: damageType ?? null,
         diceTouched,
       }],
+    };
+  },
+
+  "heal-actor": (effect, ctx) => {
+    // Restores HP to the SUBSCRIBER (Blessed Healer: the cleric regains
+    // 2 + slot level when healing others). The formula resolves in two
+    // passes: substituteAll for {param}/{calc}/actor-system @paths, then
+    // the damage roll's OWN roll data for @item.* / @scaling.* refs
+    // (the slot level lives there — `@item.level + @scaling.increase`,
+    // verified at dnd5e release-5.2.1: the use-time item clone keeps its
+    // BASE level and carries the upcast steps in flags.dnd5e.scaling,
+    // exposed to roll data as a Scaling object).
+    //
+    // The resolved formula must be deterministic (plain +/- arithmetic):
+    // the amount is computed HERE, synchronously, because the dispatch
+    // layer applies it via Actor#applyDamage which needs a number, and
+    // dice would need a visible roll the player never made. Unresolved
+    // refs or non-arithmetic leftovers warn and skip.
+    const params = ctx.subscription?.parameters;
+    const actorPass = substituteAll(effect.formula, ctx.actor, params);
+    const rollData = ctx.config?.rolls?.[0]?.data ?? {};
+    const resolved = resolveRollDataRefs(actorPass, rollData);
+    const amount = evaluateSimpleSum(resolved);
+    if (amount === null || amount <= 0) {
+      warn("effect.heal-actor-skipped", {
+        ruleId: ctx.rule?.id,
+        formulaRaw: effect.formula,
+        resolved,
+        reason: amount === null
+          ? "formula did not resolve to plain +/- arithmetic"
+          : "resolved amount is not positive",
+      });
+      return { dispatch: [], ledger: [] };
+    }
+    return {
+      dispatch: [{
+        kind: "heal-actor",
+        subscriptionId: ctx.subscription?.subscriptionId,
+        amount,
+      }],
+      ledger: [{ kind: "self-healed", amount }],
     };
   },
 
@@ -479,6 +539,33 @@ export function applyIgnoreResistance(options, types) {
   }
   options.ignore.resistance = new Set(types);
   return true;
+}
+
+// Resolve @dotted.path refs against a damage roll's roll data (which
+// includes item system data and the Scaling object — the two things
+// actor-system substitution can't reach). Unresolved refs stay verbatim
+// so the arithmetic check downstream rejects them loudly instead of
+// computing garbage.
+export function resolveRollDataRefs(formula, rollData) {
+  if (typeof formula !== "string") return formula;
+  return formula.replace(/@([a-zA-Z_][\w.]*)/g, (match, path) => {
+    const value = path.split(".").reduce((acc, key) => acc?.[key], rollData ?? {});
+    return value !== undefined && value !== null ? String(value) : match;
+  });
+}
+
+// Pure: evaluate a deterministic "+/-" arithmetic string ("2 + 1 + 2" →
+// 5). Returns a finite number or null. Deliberately NOT an expression
+// parser — heal-actor formulas are module-authored and additive; a null
+// here means an @ref failed to resolve or the formula isn't plain sums.
+export function evaluateSimpleSum(str) {
+  if (typeof str !== "string") return null;
+  const stripped = str.replace(/\s+/g, "");
+  if (stripped === "" || !/^[\d+.\-]+$/.test(stripped)) return null;
+  const tokens = stripped.match(/[+-]?\d+(\.\d+)?/g);
+  if (!tokens || tokens.join("") !== stripped) return null;
+  const sum = tokens.reduce((acc, t) => acc + Number(t), 0);
+  return Number.isFinite(sum) ? sum : null;
 }
 
 // dnd5e 5.2.1 damage roll configs carry the damage type on the roll's

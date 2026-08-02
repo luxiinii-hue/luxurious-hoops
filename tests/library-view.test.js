@@ -169,3 +169,63 @@ test("buildLibraryView: onlyEligible without partyActors is a no-op", () => {
   assert.equal(view.shownCount, ALL.length);
   assert.equal(view.groups[0].rules[0].eligibleActorNames, null);
 });
+
+// ---- v0.5: any-of recursion (Life Domain identifier aliases) ----------
+
+const lifeRule = {
+  id: "disciple-of-life", name: "Disciple of Life",
+  description: "healing bonus",
+  source: { type: "subclass-feature", citation: "PHB 2024 Life Domain 3" },
+  on: { hook: "dnd5e.preRollDamage" },
+  match: [
+    { type: "trigger", kind: "heal-roll" },
+    { type: "condition", kind: "any-of", of: [
+      { type: "condition", kind: "actor-has-subclass", subclass: "life", class: "cleric", level: 3 },
+      { type: "condition", kind: "actor-has-subclass", subclass: "life-domain", class: "cleric", level: 3 },
+    ] },
+  ],
+  do: [{ kind: "add-damage-part", formula: "2", type: "healing" }],
+};
+
+test("deriveGroup: recurses into any-of to find the class identity", () => {
+  assert.equal(deriveGroup(lifeRule), "Cleric");
+});
+
+test("actorQualifiesForRule: any-of passes when one subclass alias matches", () => {
+  const srdCleric = { items: [
+    { type: "class", name: "Cleric", system: { identifier: "cleric", levels: 6 } },
+    { type: "subclass", name: "Life Domain", system: { identifier: "life", classIdentifier: "cleric" } },
+  ] };
+  const ddbCleric = { items: [
+    { type: "class", name: "Cleric", system: { identifier: "cleric", levels: 6 } },
+    { type: "subclass", name: "Life Domain", system: { identifier: "life-domain", classIdentifier: "cleric" } },
+  ] };
+  const lightCleric = { items: [
+    { type: "class", name: "Cleric", system: { identifier: "cleric", levels: 6 } },
+    { type: "subclass", name: "Light Domain", system: { identifier: "light", classIdentifier: "cleric" } },
+  ] };
+  const lowCleric = { items: [
+    { type: "class", name: "Cleric", system: { identifier: "cleric", levels: 2 } },
+    { type: "subclass", name: "Life Domain", system: { identifier: "life", classIdentifier: "cleric" } },
+  ] };
+  assert.equal(actorQualifiesForRule(srdCleric, lifeRule), true);
+  assert.equal(actorQualifiesForRule(ddbCleric, lifeRule), true);
+  assert.equal(actorQualifiesForRule(lightCleric, lifeRule), false);
+  assert.equal(actorQualifiesForRule(lowCleric, lifeRule), false);
+});
+
+test("actorQualifiesForRule: any-of with only non-actor-bound alternatives still passes", () => {
+  // Sneak Attack's finesse-OR-ranged any-of must not break eligibility.
+  const weaponAnyOf = {
+    id: "x", name: "X",
+    on: { hook: "dnd5e.preRollDamage" },
+    match: [
+      { type: "condition", kind: "any-of", of: [
+        { type: "condition", kind: "weapon-property", property: "fin" },
+        { type: "condition", kind: "weapon-ranged" },
+      ] },
+    ],
+    do: [],
+  };
+  assert.equal(actorQualifiesForRule({ items: [] }, weaponAnyOf), true);
+});

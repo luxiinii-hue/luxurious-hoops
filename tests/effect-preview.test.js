@@ -204,3 +204,38 @@ test("buildEffectPreview: v0.4 step kinds — mark/advantage render, consume-mar
   });
   assert.deepEqual(p3.items, [{ text: "-1 fire damage", active: true }]);
 });
+
+// ---- v0.5 casters slice ------------------------------------------------
+
+test("preview: heal-actor step prettifies the slot-level formula", () => {
+  const rule = {
+    id: "blessed-healer", name: "Blessed Healer",
+    on: { hook: "dnd5e.preRollDamage" },
+    match: [],
+    do: [{ kind: "heal-actor", formula: "2 + @item.level + @scaling.increase" }],
+  };
+  const preview = buildEffectPreview({ rule, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s1" });
+  assert.deepEqual(preview.items.map(i => i.text), ["Regain 2 + spell slot level HP yourself"]);
+});
+
+test("preview: add-damage-part with healing type prettifies and reads 'healing'", () => {
+  const rule = {
+    id: "disciple-of-life", name: "Disciple of Life",
+    on: { hook: "dnd5e.preRollDamage" },
+    match: [],
+    do: [{ kind: "add-damage-part", formula: "2 + @item.level + @scaling.increase", type: "healing" }],
+  };
+  const preview = buildEffectPreview({ rule, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s1" });
+  assert.deepEqual(preview.items.map(i => i.text), ["+2 + spell slot level healing"]);
+});
+
+test("preview: dice-floor maximize renders 'Dice maximized (on healing)'", () => {
+  const rule = {
+    id: "supreme-healing", name: "Supreme Healing",
+    on: { hook: "dnd5e.postDamageRollConfiguration" },
+    match: [],
+    do: [{ kind: "dice-floor", maximize: true, damageType: "healing" }],
+  };
+  const preview = buildEffectPreview({ rule, actor: mkActor(), parameters: {}, cooldownState: {}, subscriptionId: "s1" });
+  assert.deepEqual(preview.items.map(i => i.text), ["Dice maximized (on healing)"]);
+});
