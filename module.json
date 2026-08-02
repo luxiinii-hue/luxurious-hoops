@@ -2,7 +2,7 @@
   "id": "luxurious-hoops",
   "title": "Luxurious Hoops",
   "description": "Conditional rule engine for D&D 5e — once-per-turn riders, target-bound marks, crit-threshold modifiers, die manipulation, resistance bypass. Unified overview of every conditional effect on a character.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "compatibility": { "minimum": "13", "verified": "14" },
   "relationships": {
     "systems": [
@@ -15,7 +15,7 @@
     { "lang": "en", "name": "English", "path": "lang/en.json" }
   ],
   "authors": [{ "name": "Joakim" }],
-  "url": "",
-  "manifest": "",
-  "download": ""
+  "url": "https://github.com/luxiinii-hue/luxurious-hoops",
+  "manifest": "https://github.com/luxiinii-hue/luxurious-hoops/releases/latest/download/module.json",
+  "download": "https://github.com/luxiinii-hue/luxurious-hoops/releases/download/v0.4.2/module.zip"
 }
